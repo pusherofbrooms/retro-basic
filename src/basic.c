@@ -3,6 +3,8 @@
 #include "terminal.h"
 
 #include <ctype.h>
+#include <errno.h>
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdint.h>
@@ -120,6 +122,8 @@ struct BasicInterpreter {
   UserFunction *functions;
   size_t function_count;
   size_t function_capacity;
+  size_t function_eval_depth;
+  size_t parser_depth;
   ForFrame *for_stack;
   size_t for_count;
   size_t for_capacity;
@@ -346,7 +350,11 @@ static Variable *vars_get(BasicInterpreter *interp, const char *name, int create
                            interp->var_count + 1, 32)) {
     return NULL;
   }
-  interp->vars[interp->var_count].name = strdup(name);
+  char *new_name = strdup(name);
+  if (!new_name) {
+    return NULL;
+  }
+  interp->vars[interp->var_count].name = new_name;
   interp->vars[interp->var_count].value = value_number(0.0f);
   return &interp->vars[interp->var_count++];
 }
@@ -380,7 +388,11 @@ static Array *arrays_get(BasicInterpreter *interp, const char *name, int create,
                            interp->array_count + 1, 8)) {
     return NULL;
   }
-  interp->arrays[interp->array_count].name = strdup(name);
+  char *new_name = strdup(name);
+  if (!new_name) {
+    return NULL;
+  }
+  interp->arrays[interp->array_count].name = new_name;
   interp->arrays[interp->array_count].is_string = is_string;
   interp->arrays[interp->array_count].size = 0;
   interp->arrays[interp->array_count].dim_count = 0;
@@ -768,6 +780,49 @@ static int basic_read_key(BasicInterpreter *interp, int blocking, char *out) {
   return key_buffer_take(interp, out);
 }
 
+/* Accept finite numbers whose truncated value is in [INT_MIN, INT_MAX].
+ * Equivalently the exact bounds are (INT_MIN - 1, INT_MAX + 1);
+ * truncate in double before comparing, never round the bounds to float.
+ * On failure return a harmless placeholder; callers must honor interp->error.
+ */
+static int value_to_int(BasicInterpreter *interp, const Value *value) {
+  if (interp->error) return 0;
+  if (value->type != VAL_NUMBER) {
+    runtime_error(interp, "TYPE MISMATCH");
+    return 0;
+  }
+  double truncated = trunc((double)value->number);
+  if (!isfinite(truncated) || truncated < INT_MIN || truncated > INT_MAX) {
+    runtime_error(interp, "ILLEGAL QUANTITY");
+    return 0;
+  }
+  return (int)truncated;
+}
+
+static int number_to_int(BasicInterpreter *interp, float number) {
+  Value value = value_number(number);
+  return value_to_int(interp, &value);
+}
+
+/* Count recursive expression edges as well as function calls. */
+static int parser_enter(BasicInterpreter *interp) {
+  if (interp->error) return 0;
+  if (interp->parser_depth >= 512) {
+    runtime_error(interp, "EXPRESSION TOO COMPLEX");
+    return 0;
+  }
+  interp->parser_depth++;
+  return 1;
+}
+
+static int source_line_number(char **cursor, int *number) {
+  errno = 0;
+  long parsed = strtol(*cursor, cursor, 10);
+  if (errno == ERANGE || parsed < 0 || parsed > INT_MAX) return 0;
+  *number = (int)parsed;
+  return 1;
+}
+
 static char *value_to_string(const Value *value) {
   if (value->type == VAL_STRING) {
     return strdup(value->string ? value->string : "");
@@ -852,6 +907,14 @@ static void vars_remove(BasicInterpreter *interp, const char *name) {
 }
 
 static Value functions_eval(BasicInterpreter *interp, UserFunction *fn, const Value *arg) {
+  if (interp->error) {
+    return value_number(0.0f);
+  }
+  /* Bound recursive function bodies before consuming another parser stack. */
+  if (interp->function_eval_depth >= 64) {
+    runtime_error(interp, "FUNCTION NESTING TOO DEEP");
+    return value_number(0.0f);
+  }
   Variable *existing = vars_find(interp, fn->arg_name);
   Value old_value = value_number(0.0f);
   int had_existing = existing != NULL;
@@ -871,7 +934,9 @@ static Value functions_eval(BasicInterpreter *interp, UserFunction *fn, const Va
   Tokenizer fn_tz;
   tokenizer_init(&fn_tz, fn->expr);
   tokenizer_next(&fn_tz);
+  interp->function_eval_depth++;
   Value result = parse_expression(&fn_tz, interp);
+  interp->function_eval_depth--;
   if (!interp->error && fn_tz.current.type != TOK_EOF) {
     runtime_error(interp, "SYNTAX ERROR");
     value_free(&result);
@@ -879,6 +944,8 @@ static Value functions_eval(BasicInterpreter *interp, UserFunction *fn, const Va
   }
 
   if (had_existing) {
+    /* Evaluation can grow or compact the variable table. */
+    param = vars_find(interp, fn->arg_name);
     value_free(&param->value);
     param->value = old_value;
   } else {
@@ -888,8 +955,8 @@ static Value functions_eval(BasicInterpreter *interp, UserFunction *fn, const Va
   return result;
 }
 
-static uint32_t rng_seed_from_number(float number) {
-  int32_t seed = (int32_t)number;
+static uint32_t rng_seed_from_number(BasicInterpreter *interp, float number) {
+  int seed = number_to_int(interp, number);
   if (seed == 0) {
     return 1u;
   }
@@ -897,6 +964,7 @@ static uint32_t rng_seed_from_number(float number) {
 }
 
 static void rng_seed(BasicInterpreter *interp, uint32_t seed) {
+  if (interp->error) return;
   if (seed == 0) {
     seed = 1u;
   }
@@ -918,6 +986,7 @@ static float rng_next(BasicInterpreter *interp) {
 }
 
 static float basic_rnd(BasicInterpreter *interp, int has_arg, float arg) {
+  if (interp->error) return 0.0f;
   if (!has_arg || arg > 0.0f) {
     return rng_next(interp);
   }
@@ -927,13 +996,14 @@ static float basic_rnd(BasicInterpreter *interp, int has_arg, float arg) {
     }
     return interp->rnd_last;
   }
-  rng_seed(interp, rng_seed_from_number(-arg));
+  rng_seed(interp, rng_seed_from_number(interp, -arg));
+  if (interp->error) return 0.0f;
   return rng_next(interp);
 }
 
 static void basic_randomize(BasicInterpreter *interp, int has_seed, float seed) {
   if (has_seed) {
-    rng_seed(interp, rng_seed_from_number(seed));
+    rng_seed(interp, rng_seed_from_number(interp, seed));
     return;
   }
   rng_seed(interp, (uint32_t)time(NULL));

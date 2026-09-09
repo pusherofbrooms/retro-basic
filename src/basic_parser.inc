@@ -11,7 +11,7 @@ static Value eval_builtin_left(BasicInterpreter *interp, Value *args, size_t arg
   (void)interp;
   (void)arg_count;
   char *s = value_to_string(&args[0]);
-  int n = (int)args[1].number;
+  int n = value_to_int(interp, &args[1]);
   size_t len = strlen(s);
   if (n < 0) n = 0;
   if ((size_t)n > len) n = (int)len;
@@ -24,7 +24,7 @@ static Value eval_builtin_right(BasicInterpreter *interp, Value *args, size_t ar
   (void)interp;
   (void)arg_count;
   char *s = value_to_string(&args[0]);
-  int n = (int)args[1].number;
+  int n = value_to_int(interp, &args[1]);
   size_t len = strlen(s);
   if (n < 0) n = 0;
   if ((size_t)n > len) n = (int)len;
@@ -36,15 +36,15 @@ static Value eval_builtin_right(BasicInterpreter *interp, Value *args, size_t ar
 static Value eval_builtin_mid(BasicInterpreter *interp, Value *args, size_t arg_count) {
   (void)interp;
   char *s = value_to_string(&args[0]);
-  int start = (int)args[1].number;
-  int length = arg_count >= 3 ? (int)args[2].number : (int)strlen(s);
+  int start = value_to_int(interp, &args[1]);
+  int length = arg_count >= 3 ? value_to_int(interp, &args[2]) : 0;
   if (start < 1) start = 1;
   if (length < 0) length = 0;
   size_t slen = strlen(s);
   size_t offset = (size_t)(start - 1);
   if (offset > slen) offset = slen;
   size_t max_len = slen - offset;
-  size_t use_len = (size_t)length;
+  size_t use_len = arg_count >= 3 ? (size_t)length : max_len;
   if (use_len > max_len) use_len = max_len;
   Value result = value_string(s + offset, use_len);
   free(s);
@@ -72,7 +72,7 @@ static Value eval_builtin_asc(BasicInterpreter *interp, Value *args, size_t arg_
 static Value eval_builtin_chr(BasicInterpreter *interp, Value *args, size_t arg_count) {
   (void)interp;
   (void)arg_count;
-  char ch = (char)((int)args[0].number & 0xFF);
+  char ch = (char)(value_to_int(interp, &args[0]) & 0xFF);
   return value_string(&ch, 1);
 }
 
@@ -265,7 +265,7 @@ static Value parse_user_function_call(Tokenizer *tz, BasicInterpreter *interp, U
 
 static Value parse_array_access(Tokenizer *tz, BasicInterpreter *interp, const char *name) {
   Value index1_val = parse_expression(tz, interp);
-  int index1 = (int)index1_val.number;
+  int index1 = value_to_int(interp, &index1_val);
   int has_index2 = 0;
   int index2 = 0;
   value_free(&index1_val);
@@ -274,7 +274,7 @@ static Value parse_array_access(Tokenizer *tz, BasicInterpreter *interp, const c
     tokenizer_next(tz);
     Value index2_val = parse_expression(tz, interp);
     has_index2 = 1;
-    index2 = (int)index2_val.number;
+    index2 = value_to_int(interp, &index2_val);
     value_free(&index2_val);
   }
 
@@ -284,6 +284,7 @@ static Value parse_array_access(Tokenizer *tz, BasicInterpreter *interp, const c
     tokenizer_next(tz);
   }
 
+  if (interp->error) return value_number(0.0f);
   Array *array = arrays_find(interp, name);
   if (!array) {
     runtime_error(interp, "UNDEF'D STATEMENT");
@@ -343,6 +344,7 @@ static Value parse_primary(Tokenizer *tz, BasicInterpreter *interp) {
   if (token_is(tz, TOK_LPAREN, NULL)) {
     tokenizer_next(tz);
     Value val = parse_expression(tz, interp);
+    if (interp->error) return val;
     if (token_is(tz, TOK_RPAREN, NULL)) {
       tokenizer_next(tz);
     } else {
@@ -355,24 +357,28 @@ static Value parse_primary(Tokenizer *tz, BasicInterpreter *interp) {
 }
 
 static Value parse_unary(Tokenizer *tz, BasicInterpreter *interp) {
+  if (!parser_enter(interp)) return value_number(0.0f);
+  Value val;
   if (token_is(tz, TOK_OP, "+")) {
     tokenizer_next(tz);
-    return parse_unary(tz, interp);
-  }
-  if (token_is(tz, TOK_OP, "-")) {
+    val = parse_unary(tz, interp);
+  } else if (token_is(tz, TOK_OP, "-")) {
     tokenizer_next(tz);
-    Value val = parse_unary(tz, interp);
+    val = parse_unary(tz, interp);
     if (val.type == VAL_NUMBER) {
       val.number = -val.number;
-      return val;
+    } else {
+      runtime_error(interp, "TYPE MISMATCH");
     }
-    runtime_error(interp, "TYPE MISMATCH");
-    return val;
+  } else {
+    val = parse_primary(tz, interp);
   }
-  return parse_primary(tz, interp);
+  interp->parser_depth--;
+  return val;
 }
 
 static Value parse_power(Tokenizer *tz, BasicInterpreter *interp) {
+  if (!parser_enter(interp)) return value_number(0.0f);
   Value left = parse_unary(tz, interp);
   if (token_is(tz, TOK_OP, "^")) {
     tokenizer_next(tz);
@@ -384,6 +390,7 @@ static Value parse_power(Tokenizer *tz, BasicInterpreter *interp) {
     }
     value_free(&right);
   }
+  interp->parser_depth--;
   return left;
 }
 
@@ -498,17 +505,21 @@ static Value parse_relational(Tokenizer *tz, BasicInterpreter *interp) {
 }
 
 static Value parse_not(Tokenizer *tz, BasicInterpreter *interp) {
+  if (!parser_enter(interp)) return value_number(0.0f);
+  Value value;
   if (token_is(tz, TOK_IDENT, "NOT")) {
     tokenizer_next(tz);
-    Value value = parse_not(tz, interp);
+    value = parse_not(tz, interp);
     if (value.type != VAL_NUMBER) {
       runtime_error(interp, "TYPE MISMATCH");
-      return value;
+    } else {
+      value.number = value.number == 0.0f ? 1.0f : 0.0f;
     }
-    value.number = value.number == 0.0f ? 1.0f : 0.0f;
-    return value;
+  } else {
+    value = parse_relational(tz, interp);
   }
-  return parse_relational(tz, interp);
+  interp->parser_depth--;
+  return value;
 }
 
 static Value parse_and(Tokenizer *tz, BasicInterpreter *interp) {
@@ -542,5 +553,8 @@ static Value parse_or(Tokenizer *tz, BasicInterpreter *interp) {
 }
 
 static Value parse_expression(Tokenizer *tz, BasicInterpreter *interp) {
-  return parse_or(tz, interp);
+  if (!parser_enter(interp)) return value_number(0.0f);
+  Value value = parse_or(tz, interp);
+  interp->parser_depth--;
+  return value;
 }

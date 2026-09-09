@@ -13,15 +13,17 @@ static int parse_variable_target(Tokenizer *tz, BasicInterpreter *interp, char *
 
     tokenizer_next(tz);
     Value idx_val = parse_expression(tz, interp);
-    *index1 = (int)idx_val.number;
+    *index1 = value_to_int(interp, &idx_val);
     value_free(&idx_val);
+    if (interp->error) return 0;
 
     if (token_is(tz, TOK_COMMA, NULL)) {
       tokenizer_next(tz);
       Value idx2_val = parse_expression(tz, interp);
       *has_index2 = 1;
-      *index2 = (int)idx2_val.number;
+      *index2 = value_to_int(interp, &idx2_val);
       value_free(&idx2_val);
+      if (interp->error) return 0;
     }
 
     if (!token_is(tz, TOK_RPAREN, NULL)) {
@@ -135,6 +137,23 @@ static void parse_data_discard(Tokenizer *tz, BasicInterpreter *interp) {
   }
 }
 
+/* Stored execution borrows program tokens and saves array indices in its stacks. */
+static int require_direct_mode(BasicInterpreter *interp) {
+  if (interp->in_program) {
+    runtime_error(interp, "ILLEGAL DIRECT");
+    return 0;
+  }
+  return 1;
+}
+
+static void invalidate_program_state(BasicInterpreter *interp) {
+  interp->can_continue = 0;
+  interp->continue_index = 0;
+  for_stack_free(interp);
+  gosub_stack_free(interp);
+  data_list_free(&interp->data);
+}
+
 static void reset_runtime(BasicInterpreter *interp, int reset_variables) {
   interp->stop = 0;
   interp->error = 0;
@@ -170,7 +189,8 @@ static int parse_line_range(Tokenizer *tz, BasicInterpreter *interp, int allow_s
 
   if (tz->current.type == TOK_NUMBER) {
     *has_start = 1;
-    *start_line = (int)tz->current.number;
+    *start_line = number_to_int(interp, tz->current.number);
+    if (interp->error) return 0;
     tokenizer_next(tz);
   }
 
@@ -178,7 +198,8 @@ static int parse_line_range(Tokenizer *tz, BasicInterpreter *interp, int allow_s
     tokenizer_next(tz);
     if (tz->current.type == TOK_NUMBER) {
       *has_end = 1;
-      *end_line = (int)tz->current.number;
+      *end_line = number_to_int(interp, tz->current.number);
+      if (interp->error) return 0;
       tokenizer_next(tz);
     } else if (tz->current.type != TOK_EOF) {
       runtime_error(interp, "SYNTAX ERROR");
@@ -238,7 +259,7 @@ static int renum_lookup_line(const int *old_numbers, const int *new_numbers, siz
   return 0;
 }
 
-static char *renum_rewrite_line_text(const ProgramLine *line,
+static char *renum_rewrite_line_text(BasicInterpreter *interp, const ProgramLine *line,
                                      const int *old_numbers,
                                      const int *new_numbers,
                                      size_t line_count) {
@@ -280,7 +301,8 @@ static char *renum_rewrite_line_text(const ProgramLine *line,
       consumed = 1;
     } else if (mode == RENUM_SCAN_ON_TARGETS) {
       if (tok->type == TOK_NUMBER && on_expect_number) {
-        int old_target = (int)tok->number;
+        int old_target = number_to_int(interp, tok->number);
+        if (interp->error) { free(repls); return NULL; }
         int new_target = 0;
         if (renum_lookup_line(old_numbers, new_numbers, line_count, old_target, &new_target) &&
             new_target != old_target) {
@@ -307,7 +329,8 @@ static char *renum_rewrite_line_text(const ProgramLine *line,
 
     if (mode == RENUM_SCAN_EXPECT_SINGLE) {
       if (tok->type == TOK_NUMBER) {
-        int old_target = (int)tok->number;
+        int old_target = number_to_int(interp, tok->number);
+        if (interp->error) { free(repls); return NULL; }
         int new_target = 0;
         if (renum_lookup_line(old_numbers, new_numbers, line_count, old_target, &new_target) &&
             new_target != old_target) {
@@ -409,6 +432,7 @@ static int basic_renum(BasicInterpreter *interp, int start_line, int step) {
   }
 
   if (interp->program.count == 0) {
+    invalidate_program_state(interp);
     return 1;
   }
 
@@ -441,7 +465,7 @@ static int basic_renum(BasicInterpreter *interp, int start_line, int step) {
   }
 
   for (size_t i = 0; i < count; i++) {
-    rewritten_texts[i] = renum_rewrite_line_text(&interp->program.lines[i], old_numbers, new_numbers, count);
+    rewritten_texts[i] = renum_rewrite_line_text(interp, &interp->program.lines[i], old_numbers, new_numbers, count);
     if (!rewritten_texts[i]) {
       for (size_t j = 0; j < count; j++) {
         free(rewritten_texts[j]);
@@ -449,7 +473,7 @@ static int basic_renum(BasicInterpreter *interp, int start_line, int step) {
       free(old_numbers);
       free(new_numbers);
       free(rewritten_texts);
-      runtime_error(interp, "OUT OF MEMORY");
+      if (!interp->error) runtime_error(interp, "OUT OF MEMORY");
       return 0;
     }
   }
@@ -477,6 +501,7 @@ static int basic_renum(BasicInterpreter *interp, int start_line, int step) {
     return 0;
   }
 
+  invalidate_program_state(interp);
   program_free(&interp->program);
   interp->program = new_program;
   return 1;
@@ -567,7 +592,8 @@ static void execute_statement_list(Tokenizer *tz, BasicInterpreter *interp, size
 static void execute_statement_list_until_else(Tokenizer *tz, BasicInterpreter *interp,
                                               size_t *next_line_index, int stop_at_else) {
   if (tz->current.type == TOK_NUMBER) {
-    int line_number = (int)tz->current.number;
+    int line_number = number_to_int(interp, tz->current.number);
+    if (interp->error) return;
     tokenizer_next(tz);
     if (tz->current.type != TOK_EOF && !(stop_at_else && token_is(tz, TOK_IDENT, "ELSE"))) {
       runtime_error_at_token(interp, tz, "SYNTAX ERROR");
@@ -644,7 +670,7 @@ static void execute_print(Tokenizer *tz, BasicInterpreter *interp) {
       tokenizer_next(tz);
 
       if (is_tab) {
-        int target_column = (int)arg.number;
+        int target_column = value_to_int(interp, &arg);
         if (target_column < 1) {
           target_column = 1;
         }
@@ -653,12 +679,13 @@ static void execute_print(Tokenizer *tz, BasicInterpreter *interp) {
           spaces = 1;
         }
       } else {
-        spaces = (int)arg.number;
+        spaces = value_to_int(interp, &arg);
         if (spaces < 0) {
           spaces = 0;
         }
       }
       value_free(&arg);
+      if (interp->error) return;
 
       for (int i = 0; i < spaces; i++) {
         basic_terminal_write(interp->terminal, " ");
@@ -812,11 +839,11 @@ static int parse_row_column_args(Tokenizer *tz, BasicInterpreter *interp, int *r
     runtime_error(interp, "TYPE MISMATCH");
     return 0;
   }
-  *row = (int)row_val.number;
-  *column = (int)col_val.number;
+  *row = value_to_int(interp, &row_val);
+  *column = value_to_int(interp, &col_val);
   value_free(&row_val);
   value_free(&col_val);
-  return 1;
+  return !interp->error;
 }
 
 static void execute_cls(BasicInterpreter *interp) {
@@ -850,8 +877,9 @@ static void execute_color(Tokenizer *tz, BasicInterpreter *interp) {
     runtime_error(interp, "TYPE MISMATCH");
     return;
   }
-  fg = (int)fg_val.number;
+  fg = value_to_int(interp, &fg_val);
   value_free(&fg_val);
+  if (interp->error) return;
 
   if (token_is(tz, TOK_COMMA, NULL)) {
     tokenizer_next(tz);
@@ -865,8 +893,9 @@ static void execute_color(Tokenizer *tz, BasicInterpreter *interp) {
       runtime_error(interp, "TYPE MISMATCH");
       return;
     }
-    bg = (int)bg_val.number;
+    bg = value_to_int(interp, &bg_val);
     value_free(&bg_val);
+    if (interp->error) return;
   }
 
   basic_screen_set_color(interp->screen, fg, bg);
@@ -929,7 +958,7 @@ static void execute_print_at(Tokenizer *tz, BasicInterpreter *interp) {
   basic_screen_present(interp->screen, interp->terminal);
 }
 
-static char screen_command_char(Value *value) {
+static char screen_command_char(BasicInterpreter *interp, Value *value) {
   char result = '*';
   if (value->type == VAL_STRING) {
     if (value->string && value->string[0] != '\0') {
@@ -937,7 +966,7 @@ static char screen_command_char(Value *value) {
     }
     return result;
   }
-  result = (char)((int)value->number & 0xFF);
+  result = (char)(value_to_int(interp, value) & 0xFF);
   if (result == '\0') {
     result = '*';
   }
@@ -959,8 +988,9 @@ static void execute_plot(Tokenizer *tz, BasicInterpreter *interp) {
       value_free(&char_val);
       return;
     }
-    ch = screen_command_char(&char_val);
+    ch = screen_command_char(interp, &char_val);
     value_free(&char_val);
+    if (interp->error) return;
   }
   basic_screen_put(interp->screen, row, column, ch);
   basic_screen_present(interp->screen, interp->terminal);
@@ -996,8 +1026,19 @@ static void execute_line(Tokenizer *tz, BasicInterpreter *interp) {
       value_free(&char_val);
       return;
     }
-    ch = screen_command_char(&char_val);
+    ch = screen_command_char(interp, &char_val);
     value_free(&char_val);
+    if (interp->error) return;
+  }
+
+  /* Bound both the arithmetic and the work to the virtual screen. */
+  size_t height = basic_screen_height(interp->screen);
+  size_t width = basic_screen_width(interp->screen);
+  if (row0 < 1 || row1 < 1 || col0 < 1 || col1 < 1 ||
+      (size_t)row0 > height || (size_t)row1 > height ||
+      (size_t)col0 > width || (size_t)col1 > width) {
+    runtime_error(interp, "ILLEGAL QUANTITY");
+    return;
   }
 
   dr = abs(row1 - row0);
@@ -1114,8 +1155,9 @@ static void execute_on(Tokenizer *tz, BasicInterpreter *interp, size_t *next_lin
     runtime_error(interp, "TYPE MISMATCH");
     return;
   }
-  int branch = (int)selector.number;
+  int branch = value_to_int(interp, &selector);
   value_free(&selector);
+  if (interp->error) return;
 
   if (!token_is(tz, TOK_IDENT, "GOTO") && !token_is(tz, TOK_IDENT, "GOSUB")) {
     runtime_error(interp, "SYNTAX ERROR");
@@ -1133,7 +1175,8 @@ static void execute_on(Tokenizer *tz, BasicInterpreter *interp, size_t *next_lin
       return;
     }
     if (ordinal == branch) {
-      target_line = (int)tz->current.number;
+      target_line = number_to_int(interp, tz->current.number);
+      if (interp->error) return;
       has_target = 1;
     }
     ordinal++;
@@ -1295,7 +1338,7 @@ static void execute_dim(Tokenizer *tz, BasicInterpreter *interp) {
     }
     tokenizer_next(tz);
     Value size1_val = parse_expression(tz, interp);
-    int size1 = (int)size1_val.number;
+    int size1 = value_to_int(interp, &size1_val);
     int has_second_dim = 0;
     int size2 = 0;
 
@@ -1303,7 +1346,7 @@ static void execute_dim(Tokenizer *tz, BasicInterpreter *interp) {
       tokenizer_next(tz);
       Value size2_val = parse_expression(tz, interp);
       has_second_dim = 1;
-      size2 = (int)size2_val.number;
+      size2 = value_to_int(interp, &size2_val);
       value_free(&size2_val);
     }
 
@@ -1317,33 +1360,51 @@ static void execute_dim(Tokenizer *tz, BasicInterpreter *interp) {
     if (size1 < 0) size1 = 0;
     if (size2 < 0) size2 = 0;
 
-    Array *array = arrays_get(interp, name, 1, name[strlen(name) - 1] == '$');
-    if (!array) {
-      value_free(&size1_val);
+    value_free(&size1_val);
+
+    if (interp->error) return;
+
+    size_t dim1 = (size_t)size1 + 1;
+    size_t dim2 = has_second_dim ? (size_t)size2 + 1 : 0;
+    if ((has_second_dim && dim1 > SIZE_MAX / dim2) ||
+        (has_second_dim ? dim1 * dim2 : dim1) > SIZE_MAX / sizeof(Value)) {
       runtime_error(interp, "OUT OF MEMORY");
       return;
     }
+    size_t size = has_second_dim ? dim1 * dim2 : dim1;
+    int is_string = name[strlen(name) - 1] == '$';
+    Value *values = (Value *)calloc(size, sizeof(Value));
+    if (!values) {
+      runtime_error(interp, "OUT OF MEMORY");
+      return;
+    }
+    for (size_t i = 0; i < size; i++) {
+      values[i] = is_string ? value_string("", 0) : value_number(0.0f);
+      if (is_string && !values[i].string) {
+        for (size_t j = 0; j < i; j++) value_free(&values[j]);
+        free(values);
+        runtime_error(interp, "OUT OF MEMORY");
+        return;
+      }
+    }
 
+    /* Publish only after every allocation succeeds, including a new entry. */
+    Array *array = arrays_get(interp, name, 1, is_string);
+    if (!array) {
+      for (size_t i = 0; i < size; i++) value_free(&values[i]);
+      free(values);
+      runtime_error(interp, "OUT OF MEMORY");
+      return;
+    }
     for (size_t i = 0; i < array->size; i++) {
       value_free(&array->values[i]);
     }
     free(array->values);
-
     array->dim_count = has_second_dim ? 2 : 1;
-    array->dim1 = (size_t)size1 + 1;
-    array->dim2 = has_second_dim ? (size_t)size2 + 1 : 0;
-    array->size = has_second_dim ? array->dim1 * array->dim2 : array->dim1;
-
-    array->values = (Value *)calloc(array->size, sizeof(Value));
-    if (!array->values) {
-      value_free(&size1_val);
-      runtime_error(interp, "OUT OF MEMORY");
-      return;
-    }
-    for (size_t i = 0; i < array->size; i++) {
-      array->values[i] = array->is_string ? value_string("", 0) : value_number(0.0f);
-    }
-    value_free(&size1_val);
+    array->dim1 = dim1;
+    array->dim2 = dim2;
+    array->size = size;
+    array->values = values;
     if (tz->current.type == TOK_COMMA) {
       tokenizer_next(tz);
       continue;
@@ -1460,7 +1521,8 @@ static void handle_stmt_goto(Tokenizer *tz, BasicInterpreter *interp, size_t *ne
     runtime_error(interp, "SYNTAX ERROR");
     return;
   }
-  int line_number = (int)tz->current.number;
+  int line_number = number_to_int(interp, tz->current.number);
+  if (interp->error) return;
   tokenizer_next(tz);
   execute_goto(interp, next_line_index, line_number);
 }
@@ -1471,7 +1533,8 @@ static void handle_stmt_gosub(Tokenizer *tz, BasicInterpreter *interp, size_t *n
     runtime_error(interp, "SYNTAX ERROR");
     return;
   }
-  int line_number = (int)tz->current.number;
+  int line_number = number_to_int(interp, tz->current.number);
+  if (interp->error) return;
   tokenizer_next(tz);
   if (!gosub_push(interp, *next_line_index)) {
     return;
@@ -1538,12 +1601,18 @@ static void handle_stmt_restore(Tokenizer *tz, BasicInterpreter *interp, size_t 
 }
 
 static void handle_stmt_run(Tokenizer *tz, BasicInterpreter *interp, size_t *next_line_index) {
+  if (!require_direct_mode(interp)) {
+    return;
+  }
   (void)next_line_index;
   tokenizer_next(tz);
   basic_run(interp);
 }
 
 static void handle_stmt_cont(Tokenizer *tz, BasicInterpreter *interp, size_t *next_line_index) {
+  if (!require_direct_mode(interp)) {
+    return;
+  }
   (void)next_line_index;
   tokenizer_next(tz);
   basic_continue(interp);
@@ -1602,6 +1671,9 @@ static void handle_stmt_list(Tokenizer *tz, BasicInterpreter *interp, size_t *ne
 }
 
 static void handle_stmt_renum(Tokenizer *tz, BasicInterpreter *interp, size_t *next_line_index) {
+  if (!require_direct_mode(interp)) {
+    return;
+  }
   (void)next_line_index;
   int start_line = 10;
   int step = 10;
@@ -1617,8 +1689,9 @@ static void handle_stmt_renum(Tokenizer *tz, BasicInterpreter *interp, size_t *n
       runtime_error(interp, "TYPE MISMATCH");
       return;
     }
-    start_line = (int)start_val.number;
+    start_line = value_to_int(interp, &start_val);
     value_free(&start_val);
+    if (interp->error) return;
 
     if (token_is(tz, TOK_COMMA, NULL)) {
       Value step_val;
@@ -1633,8 +1706,9 @@ static void handle_stmt_renum(Tokenizer *tz, BasicInterpreter *interp, size_t *n
         runtime_error(interp, "TYPE MISMATCH");
         return;
       }
-      step = (int)step_val.number;
+      step = value_to_int(interp, &step_val);
       value_free(&step_val);
+      if (interp->error) return;
     }
 
     if (tz->current.type != TOK_EOF) {
@@ -1647,6 +1721,9 @@ static void handle_stmt_renum(Tokenizer *tz, BasicInterpreter *interp, size_t *n
 }
 
 static void handle_stmt_delete(Tokenizer *tz, BasicInterpreter *interp, size_t *next_line_index) {
+  if (!require_direct_mode(interp)) {
+    return;
+  }
   (void)next_line_index;
   tokenizer_next(tz);
   int has_start = 0;
@@ -1682,6 +1759,9 @@ static void handle_stmt_find(Tokenizer *tz, BasicInterpreter *interp, size_t *ne
 }
 
 static void handle_stmt_new(Tokenizer *tz, BasicInterpreter *interp, size_t *next_line_index) {
+  if (!require_direct_mode(interp)) {
+    return;
+  }
   (void)next_line_index;
   tokenizer_next(tz);
   basic_new(interp);
@@ -1702,6 +1782,9 @@ static void handle_stmt_stop(Tokenizer *tz, BasicInterpreter *interp, size_t *ne
 }
 
 static void handle_stmt_load(Tokenizer *tz, BasicInterpreter *interp, size_t *next_line_index) {
+  if (!require_direct_mode(interp)) {
+    return;
+  }
   (void)next_line_index;
   tokenizer_next(tz);
   Value path_val = parse_expression(tz, interp);
@@ -1715,6 +1798,9 @@ static void handle_stmt_load(Tokenizer *tz, BasicInterpreter *interp, size_t *ne
 }
 
 static void handle_stmt_merge(Tokenizer *tz, BasicInterpreter *interp, size_t *next_line_index) {
+  if (!require_direct_mode(interp)) {
+    return;
+  }
   (void)next_line_index;
   tokenizer_next(tz);
   Value path_val = parse_expression(tz, interp);
@@ -1882,6 +1968,7 @@ static void basic_list_filtered(BasicInterpreter *interp, int has_start, int sta
 }
 
 static void basic_delete_filtered(BasicInterpreter *interp, int has_start, int start_line, int has_end, int end_line) {
+  invalidate_program_state(interp);
   size_t i = 0;
   while (i < interp->program.count) {
     int line_number = interp->program.lines[i].number;
@@ -1928,14 +2015,12 @@ static void basic_find_text(BasicInterpreter *interp, const char *needle) {
 }
 
 void basic_new(BasicInterpreter *interp) {
+  invalidate_program_state(interp);
   program_free(&interp->program);
   program_init(&interp->program);
   vars_free(interp);
   arrays_free(interp);
   functions_free(interp);
-  data_list_free(&interp->data);
-  interp->can_continue = 0;
-  interp->continue_index = 0;
   interp->key_line_pos = 0;
   interp->key_line_len = 0;
 }
@@ -2036,7 +2121,13 @@ int basic_load_file(BasicInterpreter *interp, const char *path, int replace_prog
       basic_load_parse_error(interp, path, file_line, "MISSING LINE NUMBER");
       return 0;
     }
-    int number = (int)strtol(cursor, &cursor, 10);
+    int number;
+    if (!source_line_number(&cursor, &number)) {
+      fclose(file);
+      if (using_pending) program_free(&pending_program);
+      basic_load_parse_error(interp, path, file_line, "ILLEGAL QUANTITY");
+      return 0;
+    }
     while (isspace((unsigned char)*cursor)) cursor++;
     if (!program_set_line(target, number, cursor)) {
       fclose(file);
@@ -2046,12 +2137,18 @@ int basic_load_file(BasicInterpreter *interp, const char *path, int replace_prog
       basic_load_parse_error(interp, path, file_line, "SYNTAX ERROR");
       return 0;
     }
+    if (!using_pending) {
+      invalidate_program_state(interp);
+    }
   }
   fclose(file);
 
   if (using_pending) {
     basic_new(interp);
     interp->program = pending_program;
+  } else {
+    /* Even an empty successful MERGE is an accepted edit command. */
+    invalidate_program_state(interp);
   }
 
   return 1;
@@ -2178,12 +2275,20 @@ void basic_repl(BasicInterpreter *interp) {
         basic_report_line_too_long(interp);
         continue;
       }
-      int number = (int)strtol(cursor, &cursor, 10);
+      int number;
+      if (!source_line_number(&cursor, &number)) {
+        runtime_error(interp, "ILLEGAL QUANTITY");
+        print_error(interp);
+        interp->error = 0;
+        continue;
+      }
       while (isspace((unsigned char)*cursor)) cursor++;
       if (!program_set_line(&interp->program, number, cursor)) {
         runtime_error(interp, "SYNTAX ERROR");
         print_error(interp);
         interp->error = 0;
+      } else {
+        invalidate_program_state(interp);
       }
     } else {
       execute_immediate(interp, cursor);

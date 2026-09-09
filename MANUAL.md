@@ -10,6 +10,9 @@ make build/basic
 ./build/basic
 ```
 
+With Nix, you can instead build with `nix build` and start `./result/bin/basic`.
+Run BASIC from a directory where you can save your own files.
+
 ## Quick start in 30 seconds
 
 - Immediate mode: type commands without line numbers (example: `PRINT 2+2`).
@@ -27,6 +30,7 @@ make build/basic
 - `RUN` starts your stored program.
 - `NEW` clears your stored program.
 - `RUN` resets variables/arrays each run, but keeps stored program lines.
+- Output examples omit the interactive BASIC prompt. Typed input may also be echoed by your terminal.
 
 ## Lesson 1: Your first commands
 
@@ -81,6 +85,8 @@ LEVEL UP
 ```
 
 Variables remember values, and `IF` lets your program make choices.
+Names can contain several letters and are case-insensitive: `score` and `SCORE` name the same variable.
+A name ending in `$`, such as `NAME$`, holds text; a name without `$` holds a number.
 You can also use boolean operators: `NOT`, `AND`, and `OR`.
 
 ## Lesson 4: Subroutines (`GOSUB` / `RETURN`)
@@ -147,8 +153,9 @@ RUN
 ```
 
 `DIM` creates an array. Here we store several numbers under one name (`N`).
-Array indexes are 1-based in this interpreter (`N(1)`, `N(2)`, ...).
+Array indexes start at zero, and the upper bound is included: `DIM N(3)` creates four slots, `N(0)` through `N(3)`. The program above chooses to use slots 1–3.
 You can also dimension 2D arrays, for example: `DIM M(2,3) : M(1,2)=42 : PRINT M(1,2)`.
+A colon (`:`) separates commands on the same line. This example creates the array, stores a value, then prints `42`.
 
 ## Lesson 7: Make your own function
 
@@ -166,6 +173,7 @@ RUN
 ```
 
 `DEF FN...` defines your own reusable math function.
+Functions may call other functions, but at most 64 calls can be active at once. Excessive function or expression nesting reports an error instead of exhausting the interpreter's stack.
 
 ## Lesson 8: String powers
 
@@ -213,9 +221,9 @@ PRINT RND(0)
 NEW
 10 DEF FNSQ(X)=X*X
 20 PRINT FNSQ(6)
-SAVE "build/manual-save.bas"
+SAVE "manual-save.bas"
 NEW
-LOAD "build/manual-save.bas"
+LOAD "manual-save.bas"
 LIST
 RUN
 ```
@@ -227,7 +235,8 @@ RUN
 36
 ```
 
-Now your program lives in a file and can come back later.
+Now your program lives in a file in the directory where you started BASIC and can come back later.
+Choose a new filename if you want to keep an older copy: `SAVE` overwrites an existing file.
 
 Note: `LOAD` accepts BASIC source lines up to 255 characters (not counting the line ending).
 If a file has a longer line, loading stops with `LOAD ERROR ... LINE TOO LONG`.
@@ -263,7 +272,7 @@ These commands draw on the virtual screen:
 - `COLOR` picks foreground/background colors.
 - `PRINT@ row,column,text` prints at a position.
 - `PLOT row,column,ch` places one character.
-- `LINE row0,col0,row1,col1,ch` draws a line.
+- `LINE row0,col0,row1,col1,ch` draws a line. Both endpoints must be inside the 25-row, 80-column screen; otherwise it reports `ILLEGAL QUANTITY`.
 
 ### YOU TYPE
 ```basic
@@ -284,7 +293,14 @@ SCREEN 3 ------
 ```
 
 If you run in a real ANSI terminal, the screen drawing appears visually instead of `SCREEN ...` lines.
-Screen coordinates are 1-based: row 1, column 1 is top-left.
+Redirected or non-ANSI output normally suppresses screen redraws. To reproduce the fallback output above, run this from your shell (not inside BASIC):
+
+```sh
+BASIC_SCREEN_FALLBACK=1 ./build/basic < tests/cases/manual_screen.in
+```
+
+For a Nix package build, replace `./build/basic` with `./result/bin/basic`.
+Screen coordinates are 1-based: row 1, column 1 is top-left. Unlike array indexes, they do not start at zero.
 
 ## Lesson 13: Comments and tracing
 
@@ -345,6 +361,75 @@ X   Y
 Use `FIND "text"` to locate matching lines and `DELETE start-end` to remove ranges quickly.
 `TAB(n)` and `SPC(n)` are handy print-format helpers.
 
+## Lesson 15: Pause and carry on
+
+### YOU TYPE
+```basic
+NEW
+10 PRINT "BEFORE"
+20 STOP
+30 PRINT "AFTER"
+RUN
+CONT
+```
+
+### YOU SEE
+```text
+BEFORE
+AFTER
+```
+
+`STOP` returns you to the prompt after `BEFORE`. Type `CONT` to resume and print `AFTER`.
+Accepted edits clear the saved continuation position, so use `RUN` after editing. An edit that fails without changing your program leaves continuation available.
+Program-editing commands (`NEW`, `LOAD`, `MERGE`, `DELETE`, `RENUM`) and `RUN`/`CONT` belong at the prompt, not inside numbered program lines.
+`END` finishes a program rather than pausing it.
+
+## Lesson 16: Read a key
+
+### YOU TYPE
+```basic
+NEW
+PRINT GETKEY$()
+Q
+```
+
+### YOU SEE
+```text
+Q
+```
+
+`GETKEY$()` waits for a key. In a supported interactive terminal, press `Q` without Enter.
+With the line-input fallback, type `Q` and press Enter instead. The output above omits any echo of your input.
+
+`INKEY$()` does not wait: it returns an empty string (`""`) when no key is available.
+It is useful in games that need to keep running while checking for input.
+
+## Lesson 17: Give your lines room to grow
+
+### YOU TYPE
+```basic
+NEW
+10 PRINT "HELLO"
+20 GOTO 40
+30 PRINT "SKIPPED"
+40 END
+RENUM 100,10
+LIST
+RUN
+```
+
+### YOU SEE
+```text
+100 PRINT "HELLO"
+110 GOTO 130
+120 PRINT "SKIPPED"
+130 END
+HELLO
+```
+
+`RENUM 100,10` renumbers your program starting at 100, with gaps of 10.
+Notice that it also updates the `GOTO` target. The gaps leave room to insert new lines.
+
 ## Common errors (quick help)
 
 - `SYNTAX ERROR`: BASIC could not parse the line.
@@ -353,7 +438,11 @@ Use `FIND "text"` to locate matching lines and `DELETE start-end` to remove rang
 - `FILE NOT FOUND`: `LOAD` path does not exist.
 - `LINE TOO LONG`: a typed program line exceeded 255 characters.
 - `LOAD ERROR IN "..." LINE N: LINE TOO LONG`: a loaded source line exceeded 255 characters.
-- `CAN'T CONTINUE`: `CONT` was used when no stopped program can resume.
+- `CAN'T CONTINUE`: `CONT` was used when no stopped program can resume, including after an accepted edit.
+- `ILLEGAL DIRECT`: a command such as `NEW` or `RUN` was used inside a stored program instead of at the prompt.
+- `ILLEGAL QUANTITY`: an integer argument was non-finite or out of range, or a `LINE` endpoint was outside the screen. Valid fractional integer arguments truncate toward zero.
+- `FUNCTION NESTING TOO DEEP` / `EXPRESSION TOO COMPLEX`: reduce recursive calls or expression nesting.
+- `OUT OF MEMORY`: an allocation could not be completed; a failed `DIM` leaves any previous array intact.
 
 ## Tiny challenge set
 
@@ -374,7 +463,10 @@ Try these next:
 
 ## Verified examples
 
-All `YOU TYPE` and `YOU SEE` examples in this manual were verified against this interpreter with:
+The lesson examples are covered by golden input/output fixtures. The save/load fixture uses `build/manual-save.bas` to keep generated files in the build directory; Lesson 10 uses `manual-save.bas` so it also works without a local build directory.
+Keyboard and input examples are checked using redirected input, without terminal echo.
+
+Run the fixtures directly with:
 
 ```sh
 ./build/basic < tests/cases/manual_tutorial.in

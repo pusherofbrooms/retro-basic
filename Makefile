@@ -16,6 +16,10 @@ build/%.o: src/%.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
 
+build/dim-fault: tests/dim_fault.c src/basic.c src/basic_parser.inc src/basic_runtime.inc src/basic.h src/terminal.c src/terminal.h src/screen.c src/screen.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -o $@ tests/dim_fault.c src/terminal.c src/screen.c $(LDFLAGS)
+
 test: build/basic
 	./scripts/run-tests.sh
 

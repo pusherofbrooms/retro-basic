@@ -1,10 +1,14 @@
 # C64-Inspired BASIC Interpreter
 
-This is a pragmatic, C64-inspired BASIC interpreter written in C. It supports line-numbered programs, immediate mode, classic control flow, and a plain-text `LOAD` command.
+A little BASIC, a lot of nostalgia: this is a pragmatic, C64-inspired interpreter written in C99. It supports immediate commands, line-numbered programs, classic control flow, plain-text program files, and terminal-based screen drawing.
+
+It is a BASIC dialect, not a C64 emulator: there is no tokenized PRG storage or hardware access (`PEEK`, `POKE`, `SYS`, `WAIT`).
 
 Want a kid-friendly, C64-manual-style walkthrough? See [`MANUAL.md`](MANUAL.md).
 
 ## Build
+
+Requires `make` and a C99 compiler with POSIX APIs and the math library. The Nix flake packages Linux and macOS builds for x86_64 and aarch64.
 
 ```sh
 make build/basic
@@ -15,8 +19,7 @@ The binary will be at `build/basic`.
 ### Nix
 
 ```sh
-nix develop
-make build/basic
+nix develop --command make build/basic
 ```
 
 Or build/package directly with:
@@ -31,6 +34,8 @@ nix build
 ```sh
 ./build/basic
 ```
+
+Enter commands at the prompt; exit with EOF (Ctrl-D on Unix terminals). The executable reads stdin and has no program-file command-line argument. To run a saved file, use `LOAD` followed by `RUN`.
 
 ### Example (interactive)
 
@@ -93,7 +98,14 @@ The demo program uses `CLS`, `LOCATE`, `COLOR`, `PRINT@`, `PLOT`, `LINE`, and `G
 ## Tests
 
 ```sh
-scripts/run-tests.sh
+make test
+# Or: scripts/run-tests.sh
+```
+
+The suite builds the interpreter, checks golden REPL input/output cases, tests allocation-failure recovery, and runs seeded parser fuzzing and memory stress. It requires Bash and Python 3 in addition to the build tools. To use the reproducible development environment:
+
+```sh
+nix develop --command make test
 ```
 
 Static analysis:
@@ -110,12 +122,27 @@ make test-mem
 
 On macOS (Darwin), `make test-mem` is skipped with a message because this workflow does not support valgrind there.
 
+## Project layout
+
+- `src/basic.c`: interpreter state, storage, tokenizer, and shared helpers
+- `src/basic_parser.inc`, `src/basic_runtime.inc`: expression parser and runtime, included by `basic.c`
+- `src/terminal.c`, `src/screen.c`: terminal keyboard input and screen rendering
+- `tests/cases/`, `tests/fixtures/`: golden tests and example BASIC programs
+- [`MANUAL.md`](MANUAL.md): guided lessons and a command card
+- [`AGENTS.md`](AGENTS.md): architecture and contributor workflow
+
 ## Notes
 
 - Plain-text program files only (no tokenized storage).
 - Variables are multi-letter and case-insensitive; `$` suffix denotes strings.
+- Numbers use C `float`; strings are dynamically allocated.
+- Arrays can hold numbers or strings and have one or two dimensions. Bounds are inclusive and zero-based: `DIM A(10)` allocates indices 0 through 10.
 - `RUN` resets variables and arrays before execution (C64-style) while keeping the stored program.
-- Screen coordinates are 1-based integers: row 1, column 1 is top-left.
+- `STOP` allows resuming with `CONT`. Accepted program edits invalidate continuation and clear saved loop/subroutine/DATA state; use `RUN` to restart. Failed edits that leave the program unchanged preserve continuation.
+- `NEW`, `LOAD`, `MERGE`, `DELETE`, `RENUM`, `RUN`, and `CONT` are direct-mode commands: using them inside a stored program reports `ILLEGAL DIRECT`.
+- Integer arguments truncate toward zero after type, finiteness, and range checks. Invalid numeric ranges report `ILLEGAL QUANTITY`.
+- User functions are limited to 64 active calls; a shared expression-depth limit also bounds nested parsing.
+- Screen coordinates are 1-based integers: row 1, column 1 is top-left. `LINE` requires both endpoints within the 80-column, 25-row screen.
 - Program source line length limit: 255 characters per line.
 - Optional error context: set `BASIC_ERROR_CONTEXT=1` to append token column info (for example, `SYNTAX ERROR IN 100 AT COLUMN 9`).
 - Screen output modes:
