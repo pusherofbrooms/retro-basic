@@ -1,120 +1,309 @@
-# The Little BASIC Book (C64 Style)
+# The Little BASIC Book
 
-This is a friendly guide for learning this BASIC interpreter.
-If you are brand new, start at Lesson 1 and type exactly what you see.
+*A computer, a missing mouse, and you*
 
-Build and start BASIC first:
+Somewhere on the moon a very small astronaut has lost her way. There are nine craters she might be hiding in. Your ship has enough fuel for three sweeps of the radar.
+
+By the time we find her, you'll have written a computer game. All you need to know about programming to get started is where the Enter key is.
+
+**Contents** · [First words](#1-first-words) · [A program to keep](#2-a-program-to-keep) · [Meet the pilot](#3-meet-the-pilot) · [Decisions](#4-which-crater) · [Loops](#5-three-sweeps-of-the-radar) · [Chance](#6-hide-the-mouse) · [Subroutines](#7-a-title-of-our-own) · [Save and play](#8-save-and-play) · [Workshop](#the-workshop) · [Repairs](#the-repair-shop) · [Command card](#pocket-command-card)
+
+## Before you begin
+
+Open a terminal in the project folder. Type these two lines **in the shell**, pressing Enter after each one. See [the setup instructions](README.md#switch-it-on) for requirements and the Nix alternative.
 
 ```sh
 make build/basic
 ./build/basic
 ```
 
-With Nix, you can instead build with `nix build` and start `./result/bin/basic`.
-Run BASIC from a directory where you can save your own files.
+The computer now waits quietly. No `READY` sign, no question mark. Go ahead and type! From here on, the **Type** boxes are for BASIC. Press Enter after each line. **You'll see** boxes show results; don't type those. If you're asked a question, type your answer and press Enter.
 
-## Quick start in 30 seconds
+To leave BASIC, press Ctrl-D on an empty line. Anything you haven't saved will disappear. If you already have a program in memory, save it before starting the lessons.
 
-- Immediate mode: type commands without line numbers (example: `PRINT 2+2`).
-- Program mode: start a line with a number to store it (example: `10 PRINT "HI"`).
-- Edit a program line: type the same line number again with new text.
-- Delete a program line: type only its line number (example: `10`).
-- Run stored lines with `RUN`, show them with `LIST`, clear with `NEW`.
-- Exit BASIC with `Ctrl-D` (EOF) on macOS/Linux terminals.
+## 1. First words
 
-## How to read this guide
+**Type**
 
-- `YOU TYPE` means the lines you enter.
-- `YOU SEE` means the output BASIC prints.
-- Line numbers (like `10`, `20`, `30`) are program steps.
-- `RUN` starts your stored program.
-- `NEW` clears your stored program.
-- `RUN` resets variables/arrays each run, but keeps stored program lines.
-- Output examples omit the interactive BASIC prompt. Typed input may also be echoed by your terminal.
-
-## Lesson 1: Your first commands
-
-### YOU TYPE
 ```basic
 PRINT "HELLO, PROGRAMMER!"
 PRINT 2+3*4
 ```
 
-### YOU SEE
+**You'll see**
+
 ```text
 HELLO, PROGRAMMER!
 14
 ```
 
-Why `14`? Multiplication happens before addition.
+`PRINT` means “put this on the screen.” Inside quotation marks BASIC copies what you wrote. Outside them, it does the arithmetic. Try `PRINT "2+3*4"` to catch it in the act.
 
-## Lesson 2: Your first real program
+The star `*` means multiply. BASIC does `3*4` before adding 2. Want the addition done first? `PRINT (2+3)*4` makes 20. Use `-` to subtract, `/` to divide and `^` for powers: `PRINT 2^3` gives 8.
 
-### YOU TYPE
+**Try it:** A moon biscuit costs 3 cents. You buy four with a 20-cent piece. Ask BASIC how much change you get.
+
+## 2. A program to keep
+
+So far BASIC has done each job immediately. Let's give it a job to remember.
+
+**Type**
+
 ```basic
 NEW
-10 FOR I=1 TO 5
-20 PRINT I;
-30 NEXT I
-40 PRINT ""
+10 PRINT "*** MOON MOUSE ***"
+30 PRINT "STAND BY"
+LIST
+```
+
+**You'll see**
+
+```text
+10 PRINT "*** MOON MOUSE ***"
+30 PRINT "STAND BY"
+```
+
+`NEW` cleared the old program. A number at the start told BASIC to **store** the line instead of obeying it. `LIST` shows your instructions. Type `RUN` to see what they do.
+
+Now slip a line between the other two:
+
+```basic
+20 PRINT "CALLING ALL PILOTS"
 RUN
 ```
 
-### YOU SEE
 ```text
-12345
+*** MOON MOUSE ***
+CALLING ALL PILOTS
+STAND BY
 ```
 
-`FOR`/`NEXT` repeats the block. `PRINT I;` keeps printing on the same line.
+BASIC follows the numbers, not the order you typed them in. That's why we leave gaps. To replace line 20, type a new line 20. To erase it, type just `20` and press Enter.
 
-## Lesson 3: Variables and decisions
+**Try it:** Change the message on line 20. Check it with `LIST` and run it again. Leave the program in memory. From now through Chapter 8 we'll change just a few lines at a time.
 
-### YOU TYPE
+## 3. Meet the pilot
+
+Imagine a row of little boxes, each with a name on the lid. A **variable** is one of those boxes.
+
+**Type**
+
 ```basic
-NEW
-10 SCORE=7
-20 IF SCORE>=5 THEN PRINT "LEVEL UP" ELSE PRINT "TRY AGAIN"
-30 PRINT NOT 0, 1 AND 0, 1 OR 0
+FUEL=3
+FUEL=FUEL-1
+PRINT FUEL
+```
+
+You'll see `2`. The second line says “take the old contents of FUEL, subtract one, and put the answer back.” That's **assignment**. You can write `LET FUEL=3` if you like. `fuel` and `FUEL` open the same box.
+
+Numbers go in boxes like `FUEL`. Text goes in boxes with a dollar sign, like `NAME$`. Programmers call a piece of text a *string*.
+
+Replace two lines and add a third:
+
+```basic
+20 INPUT "PILOT'S NAME? ";NAME$
+30 HOLE=3
+40 PRINT "WELCOME, ";NAME$;"!"
 RUN
 ```
 
-### YOU SEE
+When BASIC asks, type `Ada` without quotes. Here's the conversation on a terminal that shows your typing:
+
 ```text
-LEVEL UP
-1 0 1
+*** MOON MOUSE ***
+PILOT'S NAME? Ada
+WELCOME, Ada!
 ```
 
-Variables remember values, and `IF` lets your program make choices.
-Names can contain several letters and are case-insensitive: `score` and `SCORE` name the same variable.
-A name ending in `$`, such as `NAME$`, holds text; a name without `$` holds a number.
-You can also use boolean operators: `NOT`, `AND`, and `OR`.
+`INPUT` waits for you. The semicolons in `PRINT` put the pieces side by side. The space after the comma is **inside** the quotes. For a space supplied by BASIC, try `PRINT "WELCOME",NAME$`. To make one new string, try `PRINT "CAPTAIN "+NAME$`.
 
-## Lesson 4: Subroutines (`GOSUB` / `RETURN`)
+`RUN` empties the variable boxes and starts the program afresh. That's why line 30 puts the mouse back in crater 3 every time.
 
-### YOU TYPE
+**Try it:** Run again and give yourself a splendidly long space name. Then type `PRINT NAME$` after the program finishes. Does BASIC still know you?
+
+## 4. Which crater?
+
+Let's give the pilot one guess. Keep lines 10, 20, 30 and 40. **Add these lines:**
+
 ```basic
-NEW
-10 PRINT "START"
-20 GOSUB 100
-30 PRINT "END"
-40 END
-100 PRINT "IN SUBROUTINE"
-110 RETURN
+60 INPUT "CRATER (1-9)? ";GUESS
+70 IF GUESS=HOLE THEN 130
+80 IF GUESS<HOLE THEN PRINT "HIGHER" ELSE PRINT "LOWER"
+100 PRINT "OUT OF FUEL! LOOK IN CRATER ";HOLE
+110 END
+130 PRINT "SQUEAK! NICE FLYING, ";NAME$;"!"
+140 END
 RUN
 ```
 
-### YOU SEE
-```text
-START
-IN SUBROUTINE
-END
+Try 5. You'll see `LOWER` and the out-of-fuel message. `RUN` again and try 3.
+
+Read line 70 aloud: “If the guess equals the hiding place, then go to line 130.” Here `=` **asks a question** instead of putting a value in a box. A true answer sends us straight to the squeak. A false answer lets us go on to 80.
+
+`<` means “less than.” Line 80 chooses one message or the other. `END` at 110 keeps a pilot who missed from wandering into the winner's celebration!
+
+A jump without a question is `GOTO 130`. Don't change line 70 to that unless you want everybody to win.
+
+**Try it:** Type `PRINT 3=3,3>5,3<>5`. You'll get `1 0 1`. True is 1; false is 0. `<>` means “not equal.” Try `PRINT GUESS>=1 AND GUESS<=9`. Both tests must pass. `OR` needs only one; `NOT` turns the answer around.
+
+## 5. Three sweeps of the radar
+
+One guess isn't much of a game. Before we alter it, try this on **one unnumbered line**:
+
+```basic
+FOR I=1 TO 3 : PRINT I : NEXT I
 ```
 
-Think of a subroutine as a mini-program you can jump into, then come back from.
+```text
+1
+2
+3
+```
 
-## Lesson 5: DATA and READ
+A colon separates jobs on the same line. `FOR` puts 1 into `I`. `PRINT` shows it. `NEXT` adds 1 and goes back to the job just after `FOR`. When `I` reaches 4, the loop is over.
 
-### YOU TYPE
+Now replace the welcome on line 40 and add two more lines:
+
+```basic
+40 FOR TURN=1 TO 3
+50 PRINT "RADAR SWEEP ";TURN
+90 NEXT TURN
+RUN
+```
+
+What did we put inside the loop? Type `LIST 40-90` after playing. Each trip asks for a guess, checks it and gives a hint. A correct guess jumps out to 130. Only three misses in a row take us to line 100.
+
+**Try it:** Count down instead of up:
+
+```basic
+FOR I=5 TO 1 STEP -1 : PRINT I; : NEXT I : PRINT "GO!"
+```
+
+The final semicolon after `I` keeps the next output on the same line: `54321GO!`. Try `STEP -2` and predict what will happen before you press Enter.
+
+## 6. Hide the mouse
+
+By now even the ship's cat knows where to look. Let's move the mouse.
+
+```basic
+RANDOMIZE 42
+PRINT RND(1)
+PRINT RND(0)
+```
+
+```text
+0.252345
+0.252345
+```
+
+`RND(1)` picks a fraction from zero up to, but not including, one. `RND(0)` lets you peek at that same pick again. `RANDOMIZE 42` starts a repeatable sequence. That's handy for testing a game.
+
+Here's how to make a crater number. Multiply the fraction by 9. Drop the fractional part with `INT` to get 0 through 8. Add 1 for 1 through 9.
+
+**Replace line 30**, then give the game a test flight:
+
+```basic
+30 HOLE=INT(RND(1)*9)+1
+RANDOMIZE 42
+RUN
+```
+
+Enter `Ada`, then try `5`, `2` and `3` when asked. You'll get `LOWER`, `HIGHER` and finally a squeak. Play again with just `RUN`. The generator goes on to its next pick rather than starting over.
+
+**Try it:** How would you roll a six-sided die? Check your idea by typing `FOR I=1 TO 10 : PRINT INT(RND(1)*6)+1 : NEXT I`.
+
+## 7. A title of our own
+
+Let's put the title and instructions in their own little program, called a **subroutine**.
+
+```basic
+10 GOSUB 200
+200 PRINT "*** MOON MOUSE ***"
+210 PRINT "ONE LOST MOUSE. NINE CRATERS. THREE RADAR SWEEPS."
+220 RETURN
+RUN
+```
+
+`GOSUB` is like putting a bookmark in a book before turning to the map at the back. `RETURN` brings you back to the next line, number 20. `GOTO` doesn't leave a bookmark. Keep `GOSUB` at the end of its line in this BASIC.
+
+**Try it:** Add `205 PRINT "A GAME BY ADA"` with your own name. Don't forget the two `END` lines above the subroutine. What would happen if the computer reached `RETURN` without a bookmark?
+
+## 8. Save and play
+
+You've written a complete game. Type `LIST` to admire it. Compare it with the [whole listing](tests/fixtures/moon_mouse.bas) if you missed a step.
+
+Choose a filename nobody is using. **SAVE writes over an existing file.**
+
+```basic
+SAVE "my-mouse.bas"
+```
+
+The file is ordinary text in the folder where you started BASIC. If you see an error, don't clear your program! Pick a writable folder and save again. Once you've saved successfully, try putting the game away and bringing it back:
+
+```basic
+NEW
+LOAD "my-mouse.bas"
+RUN
+```
+
+`LOAD` replaces the program in memory. `RUN` starts it. You can also load our copy with `LOAD "tests/fixtures/moon_mouse.bas"` from the project folder.
+
+Here's a complete flight with `RANDOMIZE 42` just before `RUN`. The pilot typed the name and the numbers after the question marks.
+
+```text
+*** MOON MOUSE ***
+ONE LOST MOUSE. NINE CRATERS. THREE RADAR SWEEPS.
+PILOT'S NAME? Ada
+RADAR SWEEP 1
+CRATER (1-9)? 5
+LOWER
+RADAR SWEEP 2
+CRATER (1-9)? 2
+HIGHER
+RADAR SWEEP 3
+CRATER (1-9)? 3
+SQUEAK! NICE FLYING, Ada!
+```
+
+**Your mission:** Add a score. A rescue on sweep 1 earns 30 points, sweep 2 earns 20, sweep 3 earns 10. Where could you insert a line so only a winner gets points? Hint: try `135 PRINT "SCORE: ";(4-TURN)*10`.
+
+## The workshop
+
+These are independent experiments. Save your game before starting. Each `NEW` clears the previous program.
+
+### Draw a radar display
+
+```basic
+NEW
+10 CLS
+20 COLOR 2,4
+30 PRINT@ 2,3,"HI"
+40 PLOT 2,4,"X"
+50 LINE 3,1,3,6,"-"
+RUN
+```
+
+Look near the top left in a color terminal. The `X` has landed right on the `I`!
+
+```text
+  HX
+------
+```
+
+`CLS` clears the screen. `COLOR` picks ink and background. `PRINT@` places text, `PLOT` marks one spot, and `LINE` joins two spots. Count **row first, then column**, from 1 at the top left. There are 25 rows and 80 columns. `LOCATE 5,1` moves the cursor to the start of row 5.
+
+**Try it:** Change line 50 to `50 LINE 3,1,9,7,"*"`. Now make a second diagonal to form a big X. If nothing appears, see [screen output modes](REFERENCE.md#screen-and-color).
+
+**For your game:** After loading your saved game, try `205 LINE 3,1,3,18,"="` and `208 LOCATE 4,1` with `5 CLS` to start the title at the top. Save the experiment under a new name.
+
+### The quickest key in space
+
+Type `PRINT GETKEY$()` and press Enter. Now press `Q`. On a terminal with single-key input you'll see `Q` without pressing Enter again. If BASIC is waiting for a whole line, press Enter too.
+
+`INKEY$()` checks without waiting. It returns the empty string `""` if no key is ready. Which would you use to start a game? Which would you use to steer a ship that keeps moving?
+
+### A supply of spare parts
+
 ```basic
 NEW
 10 DATA 3,4,5
@@ -126,17 +315,10 @@ NEW
 RUN
 ```
 
-### YOU SEE
-```text
-12
-3
-```
+You'll see `12`, then `3`. Imagine a finger moving along the `DATA` list. Each `READ` takes the next item. `RESTORE` moves the finger back to the start. Try removing line 40. Can you explain `OUT OF DATA IN 50`?
 
-`DATA` stores values in your program. `READ` pulls them out in order. `RESTORE` rewinds.
+### Pigeonholes for numbers
 
-## Lesson 6: Arrays
-
-### YOU TYPE
 ```basic
 NEW
 10 DIM N(3)
@@ -147,19 +329,12 @@ NEW
 RUN
 ```
 
-### YOU SEE
-```text
-30
-```
+`DIM` makes a row of boxes called an **array**. `N(3)` now holds 30. Here's a spare box: `N(0)`. Counting from zero gives us **four** boxes, not three.
 
-`DIM` creates an array. Here we store several numbers under one name (`N`).
-Array indexes start at zero, and the upper bound is included: `DIM N(3)` creates four slots, `N(0)` through `N(3)`. The program above chooses to use slots 1–3.
-You can also dimension 2D arrays, for example: `DIM M(2,3) : M(1,2)=42 : PRINT M(1,2)`.
-A colon (`:`) separates commands on the same line. This example creates the array, stores a value, then prints `42`.
+Try `DIM M(2,3) : M(1,2)=42 : PRINT M(1,2)` for a grid. Or use `DIM PILOT$(3)` for names. Could you store the three guesses from the game in an array and print them at the end?
 
-## Lesson 7: Make your own function
+### Make a new instruction for your calculator
 
-### YOU TYPE
 ```basic
 NEW
 10 DEF FNSQ(X)=X*X
@@ -167,17 +342,10 @@ NEW
 RUN
 ```
 
-### YOU SEE
-```text
-36
-```
+This **function** is a recipe. Give it 6 and it returns 36. Unlike a subroutine, a function gives you a value you can use inside a calculation. Try `PRINT FNSQ(3)+FNSQ(4)`.
 
-`DEF FN...` defines your own reusable math function.
-Functions may call other functions, but at most 64 calls can be active at once. Excessive function or expression nesting reports an error instead of exhausting the interpreter's stack.
+### Cut up a word
 
-## Lesson 8: String powers
-
-### YOU TYPE
 ```basic
 PRINT LEFT$("COMMODORE",4)
 PRINT MID$("COMMODORE",5,3)
@@ -186,7 +354,6 @@ PRINT CHR$(65)
 PRINT ASC("Z")
 ```
 
-### YOU SEE
 ```text
 COMM
 ODO
@@ -195,116 +362,48 @@ A
 90
 ```
 
-These let you cut text apart and convert letters to numbers (and back).
+`MID$` starts at letter 5 and takes 3 letters. Count the first letter as 1. `CHR$` turns a character code into text; `ASC` goes the other way. Can you make BASIC print `MOON` using just the beginning of `MOONLIGHT`?
 
-## Lesson 9: Random numbers you can repeat
+### Lay out a scoreboard
 
-### YOU TYPE
 ```basic
-RANDOMIZE 42
-PRINT RND(1)
-PRINT RND(0)
+PRINT "A";TAB(5);"B"
+PRINT "X";SPC(3);"Y"
 ```
 
-### YOU SEE
 ```text
-0.252345
-0.252345
+A   B
+X   Y
 ```
 
-`RANDOMIZE 42` gives a repeatable sequence. `RND(0)` repeats the previous random value.
+`TAB(5)` aims for column 5. `SPC(3)` always adds three spaces. Replace `A` and `X` with `ADA` to see the difference.
 
-## Lesson 10: Save and load a program
+## The repair shop
 
-### YOU TYPE
+### Fix a mistake without starting again
+
 ```basic
 NEW
-10 DEF FNSQ(X)=X*X
-20 PRINT FNSQ(6)
-SAVE "manual-save.bas"
-NEW
-LOAD "manual-save.bas"
-LIST
+10 NAME="ADA"
+20 PRINT NAME$
 RUN
 ```
 
-### YOU SEE
 ```text
-10 DEF FNSQ(X)=X*X
-20 PRINT FNSQ(6)
-36
+TYPE MISMATCH IN 10
 ```
 
-Now your program lives in a file in the directory where you started BASIC and can come back later.
-Choose a new filename if you want to keep an older copy: `SAVE` overwrites an existing file.
+BASIC is trying to fit text into a number box. The `10` tells us **where**. Type just the replacement line and run again:
 
-Note: `LOAD` accepts BASIC source lines up to 255 characters (not counting the line ending).
-If a file has a longer line, loading stops with `LOAD ERROR ... LINE TOO LONG`.
-
-## Lesson 11: Ask the player for input
-
-### YOU TYPE
 ```basic
-INPUT NAME$
-Ada
-PRINT "HI ";NAME$
-INPUT "NAME? ";NAME$
-Ada
-PRINT "HI ";NAME$
-```
-
-### YOU SEE
-```text
-? HI Ada
-NAME? HI Ada
-```
-
-`INPUT` prints `? ` by default and waits for a line of text.
-You can also provide your own prompt text with `INPUT "...";VAR$`.
-In captured test output, typed input is not echoed.
-
-## Lesson 12: Screen drawing (like old-school graphics)
-
-These commands draw on the virtual screen:
-
-- `CLS` clears the screen.
-- `LOCATE` moves the cursor to a row/column.
-- `COLOR` picks foreground/background colors.
-- `PRINT@ row,column,text` prints at a position.
-- `PLOT row,column,ch` places one character.
-- `LINE row0,col0,row1,col1,ch` draws a line. Both endpoints must be inside the 25-row, 80-column screen; otherwise it reports `ILLEGAL QUANTITY`.
-
-### YOU TYPE
-```basic
-NEW
-10 CLS
-20 COLOR 2,4
-30 PRINT@ 2,3,"HI"
-40 PLOT 2,4,"X"
-50 LINE 3,1,3,6,"-"
+10 NAME$="ADA"
 RUN
 ```
 
-### YOU SEE (fallback mode)
-```text
-SCREEN 2   HI
-SCREEN 2   HX
-SCREEN 3 ------
-```
+There's `ADA`. Line 20 never went away. When something goes wrong, try `LIST` before reaching for `NEW`.
 
-If you run in a real ANSI terminal, the screen drawing appears visually instead of `SCREEN ...` lines.
-Redirected or non-ANSI output normally suppresses screen redraws. To reproduce the fallback output above, run this from your shell (not inside BASIC):
+### Watch the computer work
 
-```sh
-BASIC_SCREEN_FALLBACK=1 ./build/basic < tests/cases/manual_screen.in
-```
-
-For a Nix package build, replace `./build/basic` with `./result/bin/basic`.
-Screen coordinates are 1-based: row 1, column 1 is top-left. Unlike array indexes, they do not start at zero.
-
-## Lesson 13: Comments and tracing
-
-### YOU TYPE
 ```basic
 NEW
 10 REM GREET LOOP
@@ -314,10 +413,8 @@ NEW
 TRON
 RUN
 TROFF
-RUN
 ```
 
-### YOU SEE
 ```text
 TRACE 10
 TRACE 20
@@ -327,86 +424,24 @@ TRACE 40
 TRACE 30
 HI
 TRACE 40
-HI
-HI
 ```
 
-`REM` (or `'`) adds comments. `TRON` shows each line as it runs; `TROFF` turns tracing off.
+`REM` leaves a note for humans. An apostrophe also starts a comment. `TRON` switches tracing on, `TROFF` switches it off. Notice which line the loop goes back to. Why isn't it 20?
 
-## Lesson 14: Editing big programs and print spacing
+### Stop the clock
 
-### YOU TYPE
-```basic
-NEW
-10 PRINT "HELLO"
-20 PRINT "REMOVE"
-30 REM PRINT hidden
-FIND "PRINT"
-DELETE 20-30
-LIST
-PRINT "A";TAB(5);"B"
-PRINT "X";SPC(3);"Y"
-```
-
-### YOU SEE
-```text
-10 PRINT "HELLO"
-20 PRINT "REMOVE"
-30 REM PRINT hidden
-10 PRINT "HELLO"
-A   B
-X   Y
-```
-
-Use `FIND "text"` to locate matching lines and `DELETE start-end` to remove ranges quickly.
-`TAB(n)` and `SPC(n)` are handy print-format helpers.
-
-## Lesson 15: Pause and carry on
-
-### YOU TYPE
 ```basic
 NEW
 10 PRINT "BEFORE"
 20 STOP
 30 PRINT "AFTER"
 RUN
-CONT
 ```
 
-### YOU SEE
-```text
-BEFORE
-AFTER
-```
+You'll see `BEFORE`. Type `CONT` to see `AFTER`. While stopped you can check variables with `PRINT`. If you edit the program, use `RUN` instead. `END` finishes a program; it doesn't save a place.
 
-`STOP` returns you to the prompt after `BEFORE`. Type `CONT` to resume and print `AFTER`.
-Accepted edits clear the saved continuation position, so use `RUN` after editing. An edit that fails without changing your program leaves continuation available.
-Program-editing commands (`NEW`, `LOAD`, `MERGE`, `DELETE`, `RENUM`) and `RUN`/`CONT` belong at the prompt, not inside numbered program lines.
-`END` finishes a program rather than pausing it.
+### Make room for new lines
 
-## Lesson 16: Read a key
-
-### YOU TYPE
-```basic
-NEW
-PRINT GETKEY$()
-Q
-```
-
-### YOU SEE
-```text
-Q
-```
-
-`GETKEY$()` waits for a key. In a supported interactive terminal, press `Q` without Enter.
-With the line-input fallback, type `Q` and press Enter instead. The output above omits any echo of your input.
-
-`INKEY$()` does not wait: it returns an empty string (`""`) when no key is available.
-It is useful in games that need to keep running while checking for input.
-
-## Lesson 17: Give your lines room to grow
-
-### YOU TYPE
 ```basic
 NEW
 10 PRINT "HELLO"
@@ -415,67 +450,29 @@ NEW
 40 END
 RENUM 100,10
 LIST
-RUN
 ```
 
-### YOU SEE
 ```text
 100 PRINT "HELLO"
 110 GOTO 130
 120 PRINT "SKIPPED"
 130 END
-HELLO
 ```
 
-`RENUM 100,10` renumbers your program starting at 100, with gaps of 10.
-Notice that it also updates the `GOTO` target. The gaps leave room to insert new lines.
+`RENUM` started at 100 and counted by tens. It even repaired the jump. Type `FIND "PRINT"` to see both messages, then `RUN` to discover which one gets printed. `DELETE 120-130` would remove **both** those numbered lines, including the destination of the jump. How would you fix it?
 
-## Common errors (quick help)
+## Pocket command card
 
-- `SYNTAX ERROR`: BASIC could not parse the line.
-  - Optional detail: set `BASIC_ERROR_CONTEXT=1` to include token column context (for example, `SYNTAX ERROR IN 20 AT COLUMN 9`).
-- `TYPE MISMATCH IN <line>`: number vs string values were mixed incorrectly.
-- `FILE NOT FOUND`: `LOAD` path does not exist.
-- `LINE TOO LONG`: a typed program line exceeded 255 characters.
-- `LOAD ERROR IN "..." LINE N: LINE TOO LONG`: a loaded source line exceeded 255 characters.
-- `CAN'T CONTINUE`: `CONT` was used when no stopped program can resume, including after an accepted edit.
-- `ILLEGAL DIRECT`: a command such as `NEW` or `RUN` was used inside a stored program instead of at the prompt.
-- `ILLEGAL QUANTITY`: an integer argument was non-finite or out of range, or a `LINE` endpoint was outside the screen. Valid fractional integer arguments truncate toward zero.
-- `FUNCTION NESTING TOO DEEP` / `EXPRESSION TOO COMPLEX`: reduce recursive calls or expression nesting.
-- `OUT OF MEMORY`: an allocation could not be completed; a failed `DIM` leaves any previous array intact.
+| I want to… | Type this |
+| --- | --- |
+| See a program or part of it | `LIST` or `LIST 20-90` |
+| Replace line 20 / erase just that line | `20 PRINT "HELLO"` / `20` |
+| Start over with an empty memory | `NEW` (save first!) |
+| Start a program / resume after STOP | `RUN` / `CONT` |
+| Save / bring it back | `SAVE "game.bas"` / `LOAD "game.bas"` |
+| Add lines from another file | `MERGE "extras.bas"` (matching numbers are replaced) |
+| Ask a question | `INPUT "NAME? ";N$` |
+| Find a mistake | `LIST`, `TRON`, `RUN`, then `TROFF` |
+| Leave BASIC | Ctrl-D on an empty line |
 
-## Tiny challenge set
-
-Try these next:
-
-1. Change Lesson 2 to count backward with `STEP -1`.
-2. Make Lesson 3 print a different message for scores under 5.
-3. Turn Lesson 4 into a 3-question quiz with `INPUT` and `IF`.
-4. Save your own game to a `.bas` file and reload it.
-
-## Mini command card
-
-- Program building: line numbers, `LIST`, `LIST 100-200`, `DELETE 100-200`, `FIND "PRINT"`, `RENUM`, `RENUM 100,5`, `NEW`
-- Running and control: `RUN`, `STOP`, `CONT`, `END`
-- Input/output helpers: `INPUT "NAME? ";N$`, `PRINT "A";TAB(10);"B"`, `PRINT "X";SPC(3);"Y"`
-- Files: `SAVE "file.bas"`, `LOAD "file.bas"` (replace), `MERGE "file.bas"` (insert/replace matching lines)
-- Comments/debugging: `REM ...`, `' ...`, `TRON`, `TROFF`
-
-## Verified examples
-
-The lesson examples are covered by golden input/output fixtures. The save/load fixture uses `build/manual-save.bas` to keep generated files in the build directory; Lesson 10 uses `manual-save.bas` so it also works without a local build directory.
-Keyboard and input examples are checked using redirected input, without terminal echo.
-
-Run the fixtures directly with:
-
-```sh
-./build/basic < tests/cases/manual_tutorial.in
-BASIC_SCREEN_FALLBACK=1 ./build/basic < tests/cases/manual_screen.in
-```
-
-and checked by the automated test case:
-
-- `tests/cases/manual_tutorial.in`
-- `tests/cases/manual_tutorial.out`
-- `tests/cases/manual_screen.in` (with `BASIC_SCREEN_FALLBACK=1`)
-- `tests/cases/manual_screen.out`
+Ready for more? Keep the [language reference](REFERENCE.md) beside you. It has [error messages](REFERENCE.md#limits-and-diagnostics), the [function catalogue](REFERENCE.md#functions-and-randomness) and all the commands we didn't need on the moon.

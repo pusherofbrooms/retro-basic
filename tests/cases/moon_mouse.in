@@ -1,0 +1,13 @@
+LOAD "tests/fixtures/moon_mouse.bas"
+RANDOMIZE 42
+RUN
+Ada
+5
+2
+3
+RANDOMIZE 42
+RUN
+Jo
+1
+4
+6

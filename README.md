@@ -1,151 +1,86 @@
-# C64-Inspired BASIC Interpreter
+# Retro BASIC
 
-A little BASIC, a lot of nostalgia: this is a pragmatic, C64-inspired interpreter written in C99. It supports immediate commands, line-numbered programs, classic control flow, plain-text program files, and terminal-based screen drawing.
+A little C64-inspired BASIC for your terminal. Type a calculation and get an answer. Put a number in front of it and you've started a program.
 
-It is a BASIC dialect, not a C64 emulator: there is no tokenized PRG storage or hardware access (`PEEK`, `POKE`, `SYS`, `WAIT`).
+**[Learn BASIC with The Little BASIC Book](MANUAL.md)** · [Look up a command](REFERENCE.md) · [See a complete game](tests/fixtures/moon_mouse.bas)
 
-Want a kid-friendly, C64-manual-style walkthrough? See [`MANUAL.md`](MANUAL.md).
+## Switch it on
 
-## Build
-
-Requires `make` and a C99 compiler with POSIX APIs and the math library. The Nix flake packages Linux and macOS builds for x86_64 and aarch64.
+From the project directory, run these two commands in your terminal. You'll need `make` and a C99 compiler with POSIX support and the math library.
 
 ```sh
 make build/basic
-```
-
-The binary will be at `build/basic`.
-
-### Nix
-
-```sh
-nix develop --command make build/basic
-```
-
-Or build/package directly with:
-
-```sh
-nix build
-./result/bin/basic
-```
-
-## Run
-
-```sh
 ./build/basic
 ```
 
-Enter commands at the prompt; exit with EOF (Ctrl-D on Unix terminals). The executable reads stdin and has no program-file command-line argument. To run a saved file, use `LOAD` followed by `RUN`.
+Using Nix? Run `nix develop --command make build/basic` for the same build, or `nix build` and then `./result/bin/basic`. The flake supports Linux and macOS on x86_64 and aarch64.
 
-### Example (interactive)
+**A blank line means BASIC is ready.** There's no startup message or prompt. Type this and press Enter:
 
+```basic
+FOR I=1 TO 3 : PRINT I : NEXT I
 ```
-10 LET A = 2+3*4
-20 PRINT A
-30 FOR I = 1 TO 3
-40 PRINT I;
-50 NEXT I
-60 PRINT ""
+
+You should see:
+
+```text
+1
+2
+3
+```
+
+Now try a launch. Press Enter after each line. The numbered lines wait quietly in memory until you type `RUN`.
+
+```basic
+10 FOR N=3 TO 1 STEP -1
+20 PRINT N;"...";
+30 NEXT N
+40 PRINT "LIFT OFF!"
 RUN
 ```
 
-### Example (LOAD)
-
+```text
+3...2...1...LIFT OFF!
 ```
-LOAD "tests/fixtures/sample.bas"
+
+Type `40 PRINT "BACK TO THE DRAWING BOARD!"` and `RUN` again. `LIST` shows what changed. `SAVE "launch.bas"` keeps a copy in the directory where you started BASIC. Choose a fresh name: `SAVE` overwrites files.
+
+## Take a game for a spin
+
+A mouse is missing on the moon. You've got three guesses to find it. From BASIC, type:
+
+```basic
+LOAD "tests/fixtures/moon_mouse.bas"
 RUN
 ```
 
-### Example (Screen Mode)
+`LOAD` replaces the program in memory. Answer the pilot's name question, then try crater 5. After the game, `LIST` reveals how it works. The [manual](MANUAL.md) builds it from scratch.
 
-```
-LOAD "tests/fixtures/screen_demo.bas"
-RUN
-```
+For color and drawing, try `LOAD "tests/fixtures/screen_demo.bas"` followed by `RUN` in an ANSI terminal.
 
-The demo program uses `CLS`, `LOCATE`, `COLOR`, `PRINT@`, `PLOT`, `LINE`, and `GETKEY$`.
-
-## Features (with short examples)
-
-- Line-numbered program mode: `10 PRINT "HELLO"`
-- Immediate mode: `PRINT 2+2`
-- Assignment (`LET` optional): `LET A = 10` / `A = 10`
-- PRINT with separators/helpers: `PRINT "A"; 1, 2`, `PRINT "A";TAB(10);"B"`, `PRINT "X";SPC(3);"Y"`
-- INPUT: `INPUT NAME$` and prompt form `INPUT "NAME? "; NAME$`
-- IF/THEN (line target): `IF A > 3 THEN 100`
-- IF/THEN/ELSE: `IF A > 3 THEN PRINT "OK" ELSE PRINT "NO"`
-- GOTO: `GOTO 200`
-- GOSUB/RETURN: `GOSUB 900` / `RETURN`
-- ON dispatch: `ON X GOTO 100,200` / `ON X GOSUB 500,600`
-- User functions: `DEF FNX(A)=A*2 : PRINT FNX(5)`
-- FOR/NEXT: `FOR I = 1 TO 3 : PRINT I : NEXT I`
-- DATA/READ/RESTORE: `DATA 1, "HI" : READ A, B$ : RESTORE`
-- Comments: `REM THIS IS A COMMENT` and `' SHORTHAND COMMENT`
-- DIM arrays (1D/2D): `DIM A(10) : A(3) = 7`, `DIM M(2,3) : M(1,2)=42`
-- Numeric/boolean expressions: `PRINT ABS(-2)`, `PRINT SQR(9)`, `PRINT NOT 0`, `PRINT 1 AND 0`, `PRINT 1 OR 0`
-- Random control: `RANDOMIZE 42 : PRINT RND(1), RND(0), RND(-7)`
-- String functions: `PRINT LEFT$("HELLO", 2)`, `PRINT LEN("HI")`
-- Program control: `RUN`, `CONT`, `LIST`, `NEW`, `END`, `STOP`
-- LIST ranges: `LIST 100-200`, `LIST 100-`, `LIST -200`
-- Program editing helpers: `DELETE 100-200`, `FIND "PRINT"`, `RENUM`, `RENUM 100,5`
-- Tracing: `TRON` / `TROFF`
-- LOAD from file (replace current program): `LOAD "path/to/program.bas"`
-- MERGE from file (insert/replace matching lines): `MERGE "path/to/program.bas"`
-- SAVE to file: `SAVE "path/to/program.bas"`
-- Key input functions: `INKEY$()` (non-blocking), `GETKEY$()` (blocking with line-input fallback)
-- Screen commands: `CLS`, `LOCATE 5,10`, `COLOR 14,4`, `PRINT@ 3,2,"HI"`, `PLOT 10,20,"*"`, `LINE 2,2,2,20,"-"`
-
-## Tests
+**To leave**, press Ctrl-D on an empty line on macOS or Linux. Save your work first. The executable reads standard input, not a filename argument. From the shell you can also run a saved program like this:
 
 ```sh
-make test
-# Or: scripts/run-tests.sh
+printf 'LOAD "tests/fixtures/sample.bas"\nRUN\n' | ./build/basic
 ```
 
-The suite builds the interpreter, checks golden REPL input/output cases, tests allocation-failure recovery, and runs seeded parser fuzzing and memory stress. It requires Bash and Python 3 in addition to the build tools. To use the reproducible development environment:
+## What's in this BASIC?
 
-```sh
-nix develop --command make test
-```
+This is a dialect, not a C64 emulator. Files are ordinary numbered text, not tokenized PRGs. There are no hardware commands such as `PEEK`, `POKE`, `SYS` or `WAIT`.
 
-Static analysis:
+| Want to… | Start with… |
+| --- | --- |
+| Edit or debug a program | [LIST, FIND, DELETE, RENUM, TRON, STOP and CONT](REFERENCE.md#programs-and-files) |
+| Keep a score or a list of names | [Variables, strings and arrays](REFERENCE.md#values-names-and-assignment) |
+| Calculate or compare | [Arithmetic, comparisons and logic](REFERENCE.md#expressions) |
+| Pick a number or take a word apart | [RND, string functions and DEF FN](REFERENCE.md#functions-and-randomness) |
+| Make decisions or repeat a task | [IF, FOR, GOTO, GOSUB and ON](REFERENCE.md#decisions-jumps-and-loops) |
+| Ask questions or read stored answers | [INPUT, PRINT, DATA and READ](REFERENCE.md#data-and-console-io) |
+| Draw on an 80 × 25 screen | [COLOR, PRINT@, PLOT and LINE](REFERENCE.md#screen-and-color) |
+| Understand an error | [Limits and diagnostics](REFERENCE.md#limits-and-diagnostics) |
 
-```sh
-make lint
-```
+## Working on the interpreter
 
-Valgrind memcheck path:
+`make test` builds BASIC and runs golden sessions, allocation-failure checks, seeded parser fuzzing and memory stress. You'll need Bash and Python 3, or use `nix develop --command make test`. `make lint` runs clang-tidy. `make test-mem` uses Valgrind on Linux and skips macOS.
 
-```sh
-make test-mem
-```
-
-On macOS (Darwin), `make test-mem` is skipped with a message because this workflow does not support valgrind there.
-
-## Project layout
-
-- `src/basic.c`: interpreter state, storage, tokenizer, and shared helpers
-- `src/basic_parser.inc`, `src/basic_runtime.inc`: expression parser and runtime, included by `basic.c`
-- `src/terminal.c`, `src/screen.c`: terminal keyboard input and screen rendering
-- `tests/cases/`, `tests/fixtures/`: golden tests and example BASIC programs
-- [`MANUAL.md`](MANUAL.md): guided lessons and a command card
-- [`AGENTS.md`](AGENTS.md): architecture and contributor workflow
-
-## Notes
-
-- Plain-text program files only (no tokenized storage).
-- Variables are multi-letter and case-insensitive; `$` suffix denotes strings.
-- Numbers use C `float`; strings are dynamically allocated.
-- Arrays can hold numbers or strings and have one or two dimensions. Bounds are inclusive and zero-based: `DIM A(10)` allocates indices 0 through 10.
-- `RUN` resets variables and arrays before execution (C64-style) while keeping the stored program.
-- `STOP` allows resuming with `CONT`. Accepted program edits invalidate continuation and clear saved loop/subroutine/DATA state; use `RUN` to restart. Failed edits that leave the program unchanged preserve continuation.
-- `NEW`, `LOAD`, `MERGE`, `DELETE`, `RENUM`, `RUN`, and `CONT` are direct-mode commands: using them inside a stored program reports `ILLEGAL DIRECT`.
-- Integer arguments truncate toward zero after type, finiteness, and range checks. Invalid numeric ranges report `ILLEGAL QUANTITY`.
-- User functions are limited to 64 active calls; a shared expression-depth limit also bounds nested parsing.
-- Screen coordinates are 1-based integers: row 1, column 1 is top-left. `LINE` requires both endpoints within the 80-column, 25-row screen.
-- Program source line length limit: 255 characters per line.
-- Optional error context: set `BASIC_ERROR_CONTEXT=1` to append token column info (for example, `SYNTAX ERROR IN 100 AT COLUMN 9`).
-- Screen output modes:
-  - ANSI-capable TTY: cursor/color drawing is rendered directly.
-  - Non-ANSI or redirected output: screen redraw is suppressed by default.
-  - Optional fallback: set `BASIC_SCREEN_FALLBACK=1` to emit row diffs as `SCREEN <row> <text>`.
+The interpreter lives in `src/basic.c` and its two included files, `src/basic_parser.inc` and `src/basic_runtime.inc`. Terminal input and drawing live in `src/terminal.c` and `src/screen.c`. See [AGENTS.md](AGENTS.md) for the development workflow and [tests/fixtures](tests/fixtures/) for sample files.
