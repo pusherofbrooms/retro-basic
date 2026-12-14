@@ -1,96 +1,49 @@
-# Project Instructions: retro-basic
+# Working on retro-basic
 
-C64-inspired BASIC interpreter in C. Preserve the classic BASIC feel while keeping behavior explicit, testable, and maintainable.
+This is a C99 interpreter for a pragmatic C64-style dialect, not an emulator. Use [README.md](README.md) for syntax and examples and [MANUAL.md](MANUAL.md) for lessons. Don't infer missing behavior from the original C64: no hardware commands or tokenized PRG files. Keep changes local to the requested behavior.
 
-## Product Scope
+## Reproduce and test
 
-- Dialect: pragmatic C64-style BASIC, not full system emulation.
-- Program storage: plain-text, line-numbered source; no PRG/tokenized files.
-- Variables: case-insensitive multi-letter names; `$` suffix means string.
-- Numbers: C `float`; `int` and `size_t` for indices, sizes, line numbers, and screen coordinates.
-- No hardware emulation: avoid `PEEK`, `POKE`, `SYS`, `WAIT`, etc.
-- File commands operate on local plain-text BASIC files. LOAD replaces, MERGE inserts/replaces matching lines, and SAVE writes source text.
-- Program source lines are limited to 255 characters.
-- See `README.md` for examples and `MANUAL.md` for guided lessons.
+Run from the repository root. The executable reads a REPL session from stdin until EOF; it doesn't take a program path. Include `RUN` to execute numbered lines.
 
-## Current Feature Surface
+```sh
+make build/basic
+printf '10 PRINT 2+3\nRUN\n' | ./build/basic
+```
 
-Keep README examples and tests aligned when changing any of these areas:
+For behavior changes, start with a failing regression, implement the fix, then refactor. Prefer a short REPL session that shows the bug and, for errors, what happens on the next command.
 
-- Program control: `RUN`, `CONT`, `LIST` (including ranges), `NEW`, `END`, `STOP`, `DELETE`, `FIND`, `RENUM`, `TRON`, `TROFF`.
-- Flow: `IF/THEN/ELSE`, `GOTO`, `GOSUB`, `RETURN`, `ON ... GOTO/GOSUB`, `FOR/NEXT` with `STEP`.
-- I/O: `PRINT` (including `TAB`/`SPC`), `INPUT` (optional prompt), `INKEY$()`, `GETKEY$()`.
-- Data: `DATA`, `READ`, `RESTORE`.
-- Variables/arrays: `LET` optional, implicit assignment, numeric/string `DIM` 1D/2D arrays; inclusive zero-based bounds.
-- User functions/random control: `DEF FN...`, `RANDOMIZE`, `RND`.
-- Files: `LOAD`, `MERGE`, `SAVE`.
-- Screen commands: `CLS`, `LOCATE`, `COLOR`, `PRINT@`, `PLOT`, `LINE`.
-- Numeric/string functions: keep parser, evaluator, and manual examples in sync.
-- Expressions include comparisons and numeric boolean `NOT`, `AND`, `OR`.
-- Colon-separated statements, `REM`, and apostrophe comments are supported.
+- Add `tests/cases/<name>.in` and `.out` **and register the pair in `tests/run.sh`** with `run_case` or `run_case_env`. Golden files aren't auto-discovered. Use `tests/fixtures/` for files read by BASIC commands.
+- Run `./tests/run.sh` for the golden cases. Check the diff before changing expectations. Exercise both immediate and stored execution when applicable; they take different tokenization paths.
+- Run `make test` before finishing behavior changes. It also runs seeded fuzz/stress tests and allocation-failure checks. `scripts/run-tests.sh` discovers executable `tests/*.sh` scripts. For allocation recovery, extend `tests/dim_fault.c` and run `./tests/allocation_fault.sh`.
+- For C changes, especially ownership or control flow, run `make lint` and `make test-mem` when practical. The latter uses Valgrind on Linux; Darwin skips it. Report skips separately from passes.
+- Update affected README examples and manual lessons. Check `manual_tutorial` and `manual_screen` in `tests/cases/` when changing examples.
 
-## Implementation Guidelines
+Use the flake for missing tools: `nix develop --command make test` (substitute other targets as needed). Package with `nix build`; run `./result/bin/basic`. Keep dependency changes in `flake.nix` / `flake.lock`. No global installs, legacy Nix commands, or interactive shell assumptions.
 
-- Keep parsing/execution errors centralized and report program line numbers when available. `BASIC_ERROR_CONTEXT=1` enables token-column context.
-- Preserve immediate mode and line-numbered program mode.
-- `RUN` executes stored lines in ascending order and resets runtime state while keeping the program.
-- `GOTO`/`GOSUB` jump by BASIC line number, not source array index.
-- Prefer small, direct C changes over broad rewrites.
-- Keep memory ownership obvious; free strings, arrays, runtime stacks, and loaded program state on replacement paths.
-- Update `README.md`, `MANUAL.md`, or fixtures when visible behavior changes.
+## Where to change behavior
 
-### Runtime Invariants
+`src/main.c` owns lifecycle; `src/basic.h` exposes the opaque API. `src/basic.c` defines state, storage, tokenization and shared helpers. It **includes** both `.inc` files; don't compile them separately.
 
-- Stored programs use a sorted dynamic array of source lines with cached tokens; expressions use recursive descent and statements are parsed on execution.
-- Variables, arrays, and functions use growable tables. Reacquire entries by name after evaluation rather than retaining pointers across table growth.
-- DIM checks allocation-size arithmetic and completes replacement allocation before publishing it; failures preserve an existing array.
-- Checked integer conversion validates type, finiteness, and range before casting; accepted finite values truncate toward zero.
-- User functions allow 64 active calls; recursive parser entries share a 512-entry budget. Both counters must unwind on errors.
-- Accepted program edits, including accepted no-ops, invalidate CONT and clear FOR/GOSUB/DATA state. Failed unchanged edits preserve state; partially applied MERGE invalidates it.
-- NEW/LOAD/MERGE/DELETE/RENUM/RUN/CONT are direct-mode-only statements; stored-program use reports `ILLEGAL DIRECT`.
+| Task | Start here | Check alongside it |
+| --- | --- | --- |
+| REPL or source edits | `basic_repl` in `src/basic_runtime.inc`, `program_set_line` in `src/basic.c` | Numbered lines store source and cached tokens together; statements are parsed at execution. Preserve the 255-character line limit. |
+| Statement | `STATEMENT_DISPATCH_TABLE` and `handle_stmt_*` in `src/basic_runtime.inc` | Check `execute_statement` for implicit assignment and mode restrictions. Test `:` separators, `ELSE` boundaries and unexpected trailing tokens. |
+| Built-in or operator | `BUILTIN_DESCRIPTORS`, `eval_builtin_*` and the recursive-descent chain from `parse_expression` in `src/basic_parser.inc` | Check arity, types and precedence. For identifier syntax, check `parse_identifier_value` against array and user-function calls. |
+| Branch or line reference | `execute_goto` and `renum_rewrite_line_text` in `src/basic_runtime.inc` | Targets are BASIC line numbers, not array indices. Test missing targets and `RENUM` as well as execution. |
+| Diagnostics | `runtime_error`, `runtime_error_at_token`, `print_error` in `src/basic.c` | Preserve program line numbers. Set `BASIC_ERROR_CONTEXT=1` for token columns. |
+| Terminal or drawing | `src/terminal.c` and `src/screen.c` | Coordinates are 1-based (row, column); both `LINE` endpoints must fit 25 rows × 80 columns. Redirected/non-ANSI redraws are suppressed; set `BASIC_SCREEN_FALLBACK=1` for `SCREEN` diffs. |
 
-## Source Layout and Terminal Behavior
+## Invariants that cross function boundaries
 
-- `src/main.c`: lifecycle and stdin REPL entry point; no file-argument CLI.
-- `src/basic.h`: public opaque interpreter API.
-- `src/basic.c`: state, storage, tokenizer, and shared helpers.
-- `src/basic_parser.inc`, `src/basic_runtime.inc`: expressions/built-ins and runtime; included by `basic.c`, not compiled separately.
-- `src/terminal.c`, `src/screen.c`: terminal input and rendering.
-- `tests/cases/`, `tests/fixtures/`: golden input/output pairs and BASIC/file-I/O fixtures.
-- Screen coordinates are 1-based (row, column); LINE endpoints must be inside the virtual 80-column, 25-row screen.
-- ANSI-capable TTYs render drawing directly. Redirected/non-ANSI redraw is suppressed unless `BASIC_SCREEN_FALLBACK=1` enables `SCREEN <row> <text>` diffs.
+### Program state
 
-## Build, Run, Test
+- `RUN` resets runtime state, keeps the program and executes in ascending line order. `NEW`, `LOAD`, `MERGE`, `DELETE`, `RENUM`, `RUN` and `CONT` in stored programs must report `ILLEGAL DIRECT`.
+- `LOAD` replaces the program; `MERGE` inserts or replaces matching lines; `SAVE` writes plain source. An accepted edit **even if nothing changed** invalidates `CONT` and clears FOR/GOSUB/DATA state. A failed edit that changed nothing preserves state. A partially applied `MERGE` invalidates it. See `invalidate_program_state` and the `cont_*` cases.
 
-Use the project targets:
+### Evaluation and ownership
 
-- Build: `make build/basic`
-- Run: `./build/basic` (exit with EOF)
-- Tests: `scripts/run-tests.sh` or `make test`
-- Lint: `make lint`
-- Memory checks: `make test-mem` (Valgrind on Linux; explicitly skipped on Darwin)
-- Nix development tools: `nix develop --command make test`
-- Package: `nix build`, then `./result/bin/basic`
-
-The build requires a C99 compiler, POSIX APIs, make, and the math library. The flake targets Linux/macOS on x86_64/aarch64. Tests additionally require Bash and Python 3.
-
-The test suite includes golden REPL cases, seeded parser fuzzing, memory stress, and allocation-failure checks. `tests/allocation_fault.sh` builds/runs `tests/dim_fault.c` to exercise DIM and table-entry allocation recovery.
-
-Before finishing code changes, run the relevant tests. For behavior changes, run `scripts/run-tests.sh`; run `make lint` and `make test-mem` when practical or when touching C ownership/control-flow code.
-
-## TDD Expectations
-
-- Follow red → green → refactor for behavior changes.
-- Add or update a failing test first.
-- Prefer high-value golden I/O tests, then add focused unit/regression coverage as needed.
-- Cover errors such as undefined lines, type mismatch, syntax errors, and out-of-data cases.
-- Do not update expected output to hide regressions.
-
-## Nix Discipline
-
-This machine uses Nix with flakes.
-
-- Use `nix develop --command ...`, `nix run ...`, `nix shell ... --command ...`, or `nix build`.
-- Do not use `nix-env`, `nix-shell`, `nix-channel`, `nix profile`, or global installs.
-- No interactive shells/PTY assumptions.
-- If dependencies change, update `flake.nix`/`flake.lock` declaratively.
+- Names are case-insensitive and multi-letter; `$` denotes strings. Variable, array and function tables grow. Evaluation can relocate entries: reacquire by name afterward instead of keeping pointers across evaluation. See `fn_variable_growth`.
+- BASIC numbers are `float`. Use `value_to_int` or `number_to_int` for integer contexts: validate type, finiteness and range before truncating toward zero. Use `int` / `size_t` for coordinates, line numbers, indices and sizes.
+- `DIM` bounds are inclusive and zero-based in both dimensions. Check allocation arithmetic and finish allocating the replacement before publishing it. Failure must leave the old array usable. Free owned strings, arrays, stacks and program data on replacement paths.
+- User functions allow 64 active calls. Recursive parser entries share a separate 512-entry budget. Unwind both counters on errors as well as success.
