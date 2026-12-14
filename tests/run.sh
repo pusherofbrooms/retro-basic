@@ -53,6 +53,7 @@ run_case "assignment_consistency" "tests/cases/assignment_consistency.in" "tests
 run_case "builtin_matrix" "tests/cases/builtin_matrix.in" "tests/cases/builtin_matrix.out"
 run_case "dispatch_coverage" "tests/cases/dispatch_coverage.in" "tests/cases/dispatch_coverage.out"
 run_case "exponent_assoc" "tests/cases/exponent_assoc.in" "tests/cases/exponent_assoc.out"
+run_case "inline_for" "tests/cases/inline_for.in" "tests/cases/inline_for.out"
 run_case "for_validation" "tests/cases/for_validation.in" "tests/cases/for_validation.out"
 run_case "arrays_2d" "tests/cases/arrays_2d.in" "tests/cases/arrays_2d.out"
 run_case "malformed_trailing" "tests/cases/malformed_trailing.in" "tests/cases/malformed_trailing.out"

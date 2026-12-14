@@ -573,10 +573,10 @@ static void execute_def(Tokenizer *tz, BasicInterpreter *interp) {
 
 static void execute_statement_list(Tokenizer *tz, BasicInterpreter *interp, size_t *next_line_index) {
   while (tz->current.type != TOK_EOF && !interp->stop && !interp->error) {
+    if (tz->stop_at_else && token_is(tz, TOK_IDENT, "ELSE")) return;
     execute_statement(tz, interp, next_line_index);
-    if (interp->stop || interp->error) {
-      return;
-    }
+    if (interp->stop || interp->error || tz->repeat_loop) return;
+    if (tz->stop_at_else && token_is(tz, TOK_IDENT, "ELSE")) return;
     if (tz->current.type != TOK_EOF && tz->current.type != TOK_COLON) {
       runtime_error_at_token(interp, tz, "SYNTAX ERROR");
       return;
@@ -603,27 +603,10 @@ static void execute_statement_list_until_else(Tokenizer *tz, BasicInterpreter *i
     return;
   }
 
-  while (tz->current.type != TOK_EOF && !interp->stop && !interp->error) {
-    if (stop_at_else && token_is(tz, TOK_IDENT, "ELSE")) {
-      return;
-    }
-    execute_statement(tz, interp, next_line_index);
-    if (interp->stop || interp->error) {
-      return;
-    }
-    if (stop_at_else && token_is(tz, TOK_IDENT, "ELSE")) {
-      return;
-    }
-    if (tz->current.type != TOK_EOF && tz->current.type != TOK_COLON) {
-      runtime_error_at_token(interp, tz, "SYNTAX ERROR");
-      return;
-    }
-    if (tz->current.type == TOK_COLON) {
-      tokenizer_next(tz);
-      continue;
-    }
-    break;
-  }
+  int previous = tz->stop_at_else;
+  tz->stop_at_else = stop_at_else;
+  execute_statement_list(tz, interp, next_line_index);
+  tz->stop_at_else = previous;
 }
 
 static void execute_print(Tokenizer *tz, BasicInterpreter *interp) {
@@ -1103,7 +1086,7 @@ static void execute_if(Tokenizer *tz, BasicInterpreter *interp, size_t *next_lin
 
   if (truthy) {
     execute_statement_list_until_else(tz, interp, next_line_index, 1);
-    if (interp->error || interp->stop) {
+    if (interp->error || interp->stop || tz->repeat_loop) {
       return;
     }
     if (token_is(tz, TOK_IDENT, "ELSE")) {
@@ -1197,7 +1180,7 @@ static void execute_on(Tokenizer *tz, BasicInterpreter *interp, size_t *next_lin
   execute_goto(interp, next_line_index, target_line);
 }
 
-static void execute_for(Tokenizer *tz, BasicInterpreter *interp, size_t current_index) {
+static void execute_for(Tokenizer *tz, BasicInterpreter *interp, size_t next_index) {
   char name[128];
   int is_array = 0;
   int index1 = 0;
@@ -1282,11 +1265,21 @@ static void execute_for(Tokenizer *tz, BasicInterpreter *interp, size_t current_
     return;
   }
 
-  interp->for_stack[interp->for_count].name = strdup(name);
-  interp->for_stack[interp->for_count].limit = limit.number;
-  interp->for_stack[interp->for_count].step = step.number;
-  interp->for_stack[interp->for_count].return_index = current_index + 1;
-  interp->for_count++;
+  ForFrame *frame = &interp->for_stack[interp->for_count];
+  frame->name = strdup(name);
+  frame->limit = limit.number;
+  frame->step = step.number;
+  frame->immediate = !interp->in_program;
+  frame->return_index = next_index;
+  frame->body_offset = 0;
+  frame->stop_at_else = 0;
+  if (tz->current.type == TOK_COLON) {
+    if (!frame->immediate) frame->return_index--;
+    frame->body_offset = frame->immediate ? tz->pos : tz->cached_index;
+    frame->stop_at_else = tz->stop_at_else;
+  }
+  if (frame->name) interp->for_count++;
+  else runtime_error(interp, "OUT OF MEMORY");
 
   value_free(&start);
   value_free(&limit);
@@ -1304,7 +1297,8 @@ static void execute_next(Tokenizer *tz, BasicInterpreter *interp, size_t *next_l
     return;
   }
   ForFrame *frame = &interp->for_stack[interp->for_count - 1];
-  if (name[0] != '\0' && strcmp(frame->name, name) != 0) {
+  if (frame->immediate != (interp->in_program == 0) ||
+      (name[0] != '\0' && strcmp(frame->name, name) != 0)) {
     runtime_error(interp, "NEXT WITHOUT FOR");
     return;
   }
@@ -1316,6 +1310,12 @@ static void execute_next(Tokenizer *tz, BasicInterpreter *interp, size_t *next_l
   var->value.number += frame->step;
   int continue_loop = frame->step >= 0 ? (var->value.number <= frame->limit) : (var->value.number >= frame->limit);
   if (continue_loop) {
+    if (tz->current.type != TOK_EOF && tz->current.type != TOK_COLON &&
+        !(tz->stop_at_else && token_is(tz, TOK_IDENT, "ELSE"))) {
+      runtime_error_at_token(interp, tz, "SYNTAX ERROR");
+      return;
+    }
+    tz->repeat_loop = 1;
     *next_line_index = frame->return_index;
   } else {
     free(frame->name);
@@ -1564,7 +1564,7 @@ static void handle_stmt_return(Tokenizer *tz, BasicInterpreter *interp, size_t *
 
 static void handle_stmt_for(Tokenizer *tz, BasicInterpreter *interp, size_t *next_line_index) {
   tokenizer_next(tz);
-  execute_for(tz, interp, *next_line_index - 1);
+  execute_for(tz, interp, *next_line_index);
 }
 
 static void handle_stmt_next(Tokenizer *tz, BasicInterpreter *interp, size_t *next_line_index) {
@@ -2187,6 +2187,7 @@ static void run_from_index(BasicInterpreter *interp, size_t index) {
   interp->stop = 0;
   interp->error = 0;
   interp->error_msg[0] = '\0';
+  int repeating = 0;
   while (index < interp->program.count && !interp->stop) {
     ProgramLine *line = &interp->program.lines[index];
     interp->current_line_number = line->number;
@@ -2196,8 +2197,14 @@ static void run_from_index(BasicInterpreter *interp, size_t index) {
     size_t next_index = index + 1;
     Tokenizer tz;
     tokenizer_init_cached(&tz, line->text, line->tokens, line->token_count);
+    if (repeating) {
+      ForFrame *frame = &interp->for_stack[interp->for_count - 1];
+      tz.cached_index = frame->body_offset;
+      tz.stop_at_else = frame->stop_at_else;
+    }
     tokenizer_next(&tz);
     execute_statement_list(&tz, interp, &next_index);
+    repeating = tz.repeat_loop;
     if (interp->error) {
       print_error(interp);
       interp->error = 0;
@@ -2236,7 +2243,19 @@ static void execute_immediate(BasicInterpreter *interp, const char *input) {
   tokenizer_next(&tz);
   size_t next_index = 0;
   interp->in_program = 0;
-  execute_statement_list(&tz, interp, &next_index);
+  for (;;) {
+    execute_statement_list(&tz, interp, &next_index);
+    if (!tz.repeat_loop || interp->error) break;
+    ForFrame *frame = &interp->for_stack[interp->for_count - 1];
+    tz.pos = frame->body_offset;
+    tz.stop_at_else = frame->stop_at_else;
+    tz.repeat_loop = 0;
+    tokenizer_next(&tz);
+  }
+  /* Immediate offsets are valid only for this input buffer. */
+  while (interp->for_count && interp->for_stack[interp->for_count - 1].immediate) {
+    free(interp->for_stack[--interp->for_count].name);
+  }
   if (interp->error) {
     print_error(interp);
     interp->error = 0;

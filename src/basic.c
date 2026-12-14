@@ -65,6 +65,9 @@ typedef struct {
   float limit;
   float step;
   size_t return_index;
+  size_t body_offset; /* Cached token index or immediate input byte after ':'. */
+  int immediate;
+  int stop_at_else;
 } ForFrame;
 
 typedef struct {
@@ -109,6 +112,8 @@ typedef struct {
   size_t cached_count;
   size_t cached_index;
   int use_cached_tokens;
+  int stop_at_else;
+  int repeat_loop;
 } Tokenizer;
 
 struct BasicInterpreter {
@@ -484,6 +489,8 @@ static void tokenizer_init(Tokenizer *tz, const char *input) {
   tz->cached_count = 0;
   tz->cached_index = 0;
   tz->use_cached_tokens = 0;
+  tz->stop_at_else = 0;
+  tz->repeat_loop = 0;
 }
 
 static void tokenizer_init_cached(Tokenizer *tz, const char *input, const Token *tokens, size_t token_count) {
